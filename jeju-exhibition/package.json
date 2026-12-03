@@ -23,6 +23,7 @@
     "node": ">=22.18.0"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@react-three/drei": "latest",
     "@react-three/fiber": "latest",
     "@vitejs/plugin-react": "latest",
