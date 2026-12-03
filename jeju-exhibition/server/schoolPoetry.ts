@@ -2,15 +2,8 @@ import { CloudSentence, SentencePart, sentenceText, sentenceWords } from '../sha
 import { particle } from './hangul.js';
 import { SCHOOL_POETRY_FORM } from '../shared/schoolPoetryForm.js';
 
-// 한 단어쌍에서도 시선과 문장의 호흡을 번갈아 사용한다.
-const directions = [
-  '사물 하나를 만지기 전과 뗀 뒤에 손에 남은 차이를 구체적인 동사로 보여 준다.',
-  '한 소리가 멎은 뒤에야 들리는 작은 소리를 포착한다. 짧고 긴 두 호흡을 대비한다.',
-  '사물과 비친 모습이 서로 다르게 움직이도록 그린다. 두 단어에서 비칠 곳을 찾는다.',
-  '떠난 사람이 남긴 흔적을 따라간다. 그 사람을 직접 부르는 말투를 쓴다.',
-  '두 사물의 크기가 뒤바뀐 듯 낯설게 바라본다. 한 번의 비유로 두 단어를 잇는다.',
-  '조금 전과 지금 사이에 달라진 한 가지를 쓴다. 시간을 나타내는 말로 시작한다.'
-];
+// 시선·시간대 같은 장치를 매번 강제하면 억지 비유와 어긋난 장면(한낮의 등불 등)이 나온다.
+// 다양성은 두 후보의 장소·동작 차이와 최근 문장 반복 검사가 맡는다.
 
 export function schoolWritingDirection(turn: number): string
 {
@@ -18,7 +11,7 @@ export function schoolWritingDirection(turn: number): string
   const maxChars = Math.max(minChars, Math.min(70, SCHOOL_POETRY_FORM.maxChars));
   const questionRate = SCHOOL_POETRY_FORM.questionRate;
   const question = Math.floor((turn + 1) * questionRate) > Math.floor(turn * questionRate);
-  return directions[turn % directions.length] + ' ' + (question ? '물음표로 끝나는 짧은 질문으로 쓴다.' : '끝맺는 말과 리듬을 다르게 한다.')
+  return (question ? '물음표로 끝나는 짧은 질문으로 쓴다.' : '끝맺는 말과 리듬을 다르게 한다.')
     + ` 띄어쓰기 포함 약 ${minChars}~${maxChars}자로 쓴다.`;
 }
 

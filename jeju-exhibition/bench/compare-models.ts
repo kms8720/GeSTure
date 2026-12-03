@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { generateCloudSentence, schoolFallbackSentences, validateModelSentence } from '../server/sentenceComposition.js';
 import { repeatsRecentForm } from '../server/schoolPoetry.js';
 import { CloudSentence, sentenceText, sentenceWords } from '../shared/wordCloud.js';
+import { schoolStartingWords } from '../server/schoolArchive.js';
 
 process.loadEnvFile('.env');
 delete process.env.SENTENCE_PROVIDER; // Ollama 경로로 보내 아래에서 가로챈다
@@ -14,8 +15,9 @@ delete process.env.SENTENCE_PROVIDER; // Ollama 경로로 보내 아래에서 �
 const MODELS: Record<string, [number, number]> = { // 100만 토큰당 입력·출력 달러
   'claude-haiku-5-5': [0.1, 0.5], 'claude-sonnet-5-5': [2, 10], 'claude-opus-5-5': [4, 20]
 };
-const START = ['손짓', '파도', '숨', '등불', '대답'];
-const PAIRS = [...START.flatMap((a, i) => START.slice(i + 1).map((b) => [a, b])), ['손짓', '파도'], ['손짓', '숨']];
+// BENCH_WORDS=손,바람,... 로 다른 시작 단어 다섯 개의 10쌍을 잰다. 없으면 운영 시작 단어로 4B 실측과 같은 12회.
+const START = process.env.BENCH_WORDS?.split(',') ?? schoolStartingWords;
+const PAIRS = [...START.flatMap((a, i) => START.slice(i + 1).map((b) => [a, b])), ...(process.env.BENCH_WORDS ? [] : [[START[0], START[1]], [START[0], START[2]]])];
 const RECENT_SCHOOL_LINES = 12; // server/wordCloud.ts와 같은 값
 
 const realFetch = globalThis.fetch;
@@ -71,7 +73,7 @@ async function runModel(model: string)
     }
     if (result) sentences.push(result);
     rows.push({ words: words.join(' + '), text: result ? sentenceText(result) : '', origin: result?.origin ?? 'none', seconds: +(ms / 1000).toFixed(1), error });
-    console.log(`${model} ${turn + 1}/12 ${words.join('+')} ${(ms / 1000).toFixed(1)}s [${result?.origin}] ${result ? sentenceText(result) : error}`);
+    console.log(`${model} ${turn + 1}/${PAIRS.length} ${words.join('+')} ${(ms / 1000).toFixed(1)}s [${result?.origin}] ${result ? sentenceText(result) : error}`);
   }
   const [inPrice, outPrice] = MODELS[model];
   const dollars = (usage.input * inPrice + usage.output * outPrice) / 1e6;
@@ -86,7 +88,7 @@ globalThis.fetch = realFetch;
 // 모델 이름을 가린 비교표와 정답표를 따로 쓴다.
 const labels = ['A', 'B', 'C'].slice(0, results.length).sort(() => Math.random() - 0.5);
 const blind = results.map((result, i) => ({ ...result, label: labels[i] })).sort((a, b) => a.label.localeCompare(b.label));
-const out = fileURLToPath(new URL('./results/', import.meta.url));
+const out = fileURLToPath(new URL(`./results/${process.env.BENCH_WORDS ? START.join('-') + '/' : ''}`, import.meta.url));
 fs.mkdirSync(out, { recursive: true });
 let table = '| # | 단어 | ' + blind.map((r) => r.label).join(' | ') + ' |\n|---|---|' + blind.map(() => '---').join('|') + '|\n';
 PAIRS.forEach((words, i) => table += `| ${i + 1} | ${words.join(' + ')} | ` + blind.map((r) => r.rows[i].text + (r.rows[i].origin === 'template' ? ' *(대체문)*' : '')).join(' | ') + ' |\n');
@@ -94,7 +96,7 @@ fs.writeFileSync(out + 'blind.md', table);
 fs.writeFileSync(out + 'key.json', JSON.stringify(blind.map((r) => ({
   label: r.label, model: r.model, dollars: +r.dollars.toFixed(4), usage: r.usage,
   fallbacks: r.rows.filter((row) => row.origin !== 'model').length,
-  medianSeconds: [...r.rows.map((row) => row.seconds)].sort((a, b) => a - b)[6],
+  medianSeconds: [...r.rows.map((row) => row.seconds)].sort((a, b) => a - b)[Math.floor(r.rows.length / 2)],
   over18s: r.rows.filter((row) => row.seconds > 18).length, rows: r.rows
 })), null, 2));
 console.log('\n' + table + '\n정답표: bench/results/key.json');

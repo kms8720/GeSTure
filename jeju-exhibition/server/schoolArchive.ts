@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { SCHOOL_THEME } from '../shared/exhibitionTheme.js';
 
-export const schoolStartingWords = ['손짓', '파도', '숨', '등불', '대답'];
+export const schoolStartingWords = ['손', '숨', '바람', '창', '등불'];
 
 // Link a complete seed snapshot into place only on first use. A second launch
 // must never replace participant words, including an intentionally emptied cloud.
