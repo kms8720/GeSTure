@@ -19,7 +19,9 @@ fi
 supported_node "$NODE" || fail 'Node.js 22.18 이상이 필요합니다. 설치 후 GESTURE_NODE에 node 실행 파일 경로를 지정하세요.'
 export PATH="$(dirname "$NODE"):$PATH:/usr/bin:/bin:/usr/sbin:/sbin"
 [ -f .env ] || fail '.env가 없습니다. 먼저 npm run setup으로 전시 설정을 준비하세요.'
-[ -f dist/index.html ] || fail '빌드가 없습니다. 먼저 npm run build를 실행하세요.'
+BUILD_DIR=dist
+if [ "${EXHIBITION_PROFILE:-}" = school ]; then BUILD_DIR=dist-school; fi
+[ -f "$BUILD_DIR/index.html" ] || fail '빌드가 없습니다. 먼저 npm run build를 실행하세요.'
 [ -f node_modules/tsx/package.json ] || fail '의존성이 없습니다. 먼저 npm ci를 실행하세요.'
 
 # .env는 셸 코드로 실행하지 않는다. 외부 환경변수는 .env보다 우선한다.
@@ -124,4 +126,16 @@ printf '\n전시 시작: http://localhost:%s/monitor\n종료: 이 터미널에�
 APP_PID=$!
 /usr/bin/caffeinate -di -w "$APP_PID" &
 CAFFEINATE_PID=$!
+if [ "${EXHIBITION_PROFILE:-}" = school ]; then
+  deadline=$((SECONDS + 20))
+  until /usr/bin/curl --fail --silent --max-time 1 "http://127.0.0.1:$APP_PORT/health" >/dev/null; do
+    kill -0 "$APP_PID" 2>/dev/null || fail '학교 서버가 종료되었습니다.'
+    [ "$SECONDS" -lt "$deadline" ] || fail '학교 서버가 20초 안에 준비되지 않았습니다.'
+    sleep 0.25
+  done
+  printf '빔 화면: http://localhost:%s/projector\n' "$APP_PORT"
+  if [ "${SCHOOL_OPEN_PROJECTOR:-1}" = 1 ]; then
+    /usr/bin/open "http://localhost:$APP_PORT/projector" || printf '위 주소를 브라우저에서 열어 주세요.\n'
+  fi
+fi
 wait "$APP_PID"

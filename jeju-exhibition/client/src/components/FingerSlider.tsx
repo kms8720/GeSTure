@@ -3,9 +3,10 @@ import { CSSProperties, KeyboardEvent, PointerEvent, useEffect, useRef, useState
 type FingerSliderProps = {
   value: number;
   onChange: (value: number) => void;
+  labelledBy?: string;
 };
 
-export default function FingerSlider({ value, onChange }: FingerSliderProps)
+export default function FingerSlider({ value, onChange, labelledBy = 'controller-finger-name' }: FingerSliderProps)
 {
   const rail = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
@@ -38,7 +39,7 @@ export default function FingerSlider({ value, onChange }: FingerSliderProps)
 
   const start = (event: PointerEvent<HTMLDivElement>): void =>
   {
-    if (!event.isPrimary || event.button !== 0 || pointer.current !== null) return;
+    if (event.button !== 0 || pointer.current !== null) return;
     pointer.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
@@ -79,7 +80,7 @@ export default function FingerSlider({ value, onChange }: FingerSliderProps)
       className={`controller-fader${dragging ? ' is-dragging' : ''}`}
       role="slider"
       tabIndex={0}
-      aria-labelledby="controller-finger-name"
+      aria-labelledby={labelledBy}
       aria-orientation="vertical"
       aria-valuemin={0}
       aria-valuemax={100}

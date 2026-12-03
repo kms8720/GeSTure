@@ -406,3 +406,45 @@ test('fallback animation slots survive restart even when an input also occurs in
   }
   finally { cleanup(); }
 });
+
+test('school restore preserves the five opening words, the first visitor word and separation from Jeju', () =>
+{
+  const { file, cleanup } = fixture();
+  try
+  {
+    const seeds = ['손짓', '파도', '숨', '등불', '대답'];
+    writeFileSync(file, JSON.stringify({ version: 2, sentenceTheme: 'school-poetry-v1', words: seeds, sentences: [], latestWord: '' }));
+    const school = new WordCloud({ profile: 'school', file });
+    assert.equal(school.snapshot().latestWord, '');
+    assert.deepEqual(school.snapshot().words, seeds);
+    school.addWord('바람');
+    assert.equal(new WordCloud({ profile: 'school', file }).snapshot().latestWord, '바람');
+    const original = readFileSync(file, 'utf8');
+    const wrong = new WordCloud({ file });
+    assert.equal(wrong.snapshot().storageAvailable, false);
+    wrong.addWord('달');
+    assert.equal(readFileSync(file, 'utf8'), original);
+  }
+  finally { cleanup(); }
+});
+
+test('six consecutive school model failures rotate six lines for the same pair and restore anchor positions', async () =>
+{
+  const { cloud, file, cleanup } = fixture({ profile: 'school', random: () => 0, generate: async () => null });
+  try
+  {
+    cloud.addWord('손'); cloud.addWord('종이');
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++)
+    {
+      await cloud.regenerate(true);
+      const line = cloud.snapshot().sentences.slice(-1)[0];
+      assert.deepEqual(sentenceWords(line), ['손', '종이']);
+      assert.equal(line.origin, 'template');
+      seen.add(sentenceText(line));
+      assert.deepEqual(new WordCloud({ file, profile: 'school' }).snapshot(), cloud.snapshot());
+    }
+    assert.equal(seen.size, 6);
+  }
+  finally { cleanup(); }
+});

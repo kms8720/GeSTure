@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { spawn, ChildProcess } from 'node:child_process';
 import test, { before, after, beforeEach, afterEach } from 'node:test';
 import { io, Socket } from 'socket.io-client';
-import { FINGERS, POSE_CLASSES, type Finger } from './poseClasses.js';
+import { createInitialHandState, FINGERS, POSE_CLASSES, type Finger, type HandState } from './poseClasses.js';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -45,10 +45,11 @@ const post = (route: string, body: unknown = {}, authorized = true) => fetch(url
 const state = async () => (await (await fetch(url + '/recognition-state')).json()).recognitionState;
 const hand = async () => (await (await fetch(url + '/hand-state')).json()).handState;
 
-async function startApp(operatorKey = key): Promise<void>
+async function startApp(operatorKey = key, profile = 'jeju'): Promise<void>
 {
   appProcess = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
-    env: { ...process.env, PORT: String(port), SLOTS_PER_WORD: '6', POSE_HOLD_MS: '400',
+    env: { ...process.env, PORT: String(port), SLOTS_PER_WORD: '6', POSE_HOLD_MS: '400', EXHIBITION_PROFILE: profile,
+      SCHOOL_WORD_CLOUD_FILE: path.join(cloudDirectory, 'school.json'),
       OPERATOR_TOKEN: operatorKey, PUBLIC_ORIGIN: `http://192.168.50.10:${port}`, WIFI_SSID: 'GeSTure-test', WIFI_PASSWORD: 'guest-test',
       WORD_CLOUD_FILE: path.join(cloudDirectory, 'cloud.json'), EXHIBITION_STRICT: '1', OLLAMA_URL: `http://127.0.0.1:${mockPort}`, OLLAMA_TIMEOUT_MS: '700', WORD_DEADLINE_MS: '700' },
     stdio: ['ignore', 'ignore', 'pipe']
@@ -149,6 +150,38 @@ test('one pose is recorded after holding without any subsequent input and is not
   await until(async () => (await state()).slots.length === 1);
   assert.equal((await state()).slots[0].classId, POSE_CLASSES[0].id);
   await delay(650); assert.equal((await state()).slots.length, 1);
+});
+
+test('school server opens the held hand on all screens without losing slots or control', async () =>
+{
+  await stopApp(); await startApp(key, 'school');
+  try
+  {
+    const controller = await connectParticipant(99, false, 'middle');
+    const initial = createInitialHandState();
+    let latest: HandState | undefined;
+    let resets = 0;
+    controller.on('hand:state', next => { latest = next; });
+    controller.on('hand:reset', () => { resets++; });
+    await post('/hand-state', POSE_CLASSES[0].flexion);
+    await until(async () => (await state()).slots.length === 1);
+    const slots = (await state()).slots;
+    await post('/hand-state', { thumb: 65, index: 10, middle: 0, ring: 20, pinky: 10 });
+    controller.emit('finger:update', { value: 100 });
+    await until(() => latest?.middle === 100 && latest.index === 10);
+    await delay(700);
+    assert.deepEqual((await state()).slots, slots);
+    assert.equal(resets, 0);
+    await until(() => resets === 1 && latest?.index === 100);
+    assert.deepEqual(latest, initial);
+    assert.deepEqual(await hand(), initial);
+    assert.equal((await state()).current.status, 'rest');
+    assert.deepEqual((await state()).slots, slots);
+    assert.equal(states.get(controller)?.finger, 'middle');
+    controller.emit('finger:update', { value: 10 });
+    await until(async () => (await hand()).middle === 10);
+  }
+  finally { await stopApp(); await startApp(); }
 });
 
 test('three complete cycles do not carry an old pose or word into the next cycle', async () =>

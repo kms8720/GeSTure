@@ -7,6 +7,7 @@
   --line: rgba(222, 215, 196, 0.17);
   --accent: #cbb98d;
   --accent-warm: #d4c6a4;
+  --wc-word: #d6cebe;
   --danger: #dc9a86;
   --serif: 'Noto Serif KR', 'Batang', 'AppleMyungjo', 'Times New Roman', serif;
   color-scheme: dark;
@@ -606,28 +607,80 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-/* Five independent participant frames on a shared iPad, using its LAN origin. */
+/* Installed iPad. One touch surface works in both orientations. */
 .tablet-controllers {
+  --accent: var(--wc-word);
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   height: 100dvh;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  gap: 12px;
-  background: #131716;
-  color: #f2f0e9;
+  min-height: 270px;
+  padding: max(18px, env(safe-area-inset-top)) max(4vw, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom)) max(4vw, env(safe-area-inset-left));
+  gap: clamp(12px, 2.5vh, 26px);
+  background: var(--bg);
+  color: var(--ink);
 }
-.tablet-controllers__header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; }
-.tablet-controllers__header h1 { margin: 0; font-size: 24px; }
-.tablet-controllers__header p { margin: 0; font-size: 14px; }
-.tablet-controllers__header span { margin-left: auto; font-size: 12px; }
-.tablet-controllers__word { min-width: 0; text-align: center; padding: 8px 16px 12px; border-bottom: 1px solid #3b403a; }
-.tablet-controllers__word-label { margin: 0; font-size: 12px; color: var(--ink-dim); }
-.tablet-controllers__word-value { margin: 4px 0; font-size: clamp(32px, 5vw, 64px); font-weight: 500; line-height: 1.15; overflow-wrap: anywhere; max-height: 2.3em; overflow-y: auto; }
-.tablet-controllers__word-empty { margin: 8px 0; font-size: clamp(18px, 2.5vw, 28px); }
-.tablet-controllers__word-status { margin: 4px 0 0; font-size: 13px; color: var(--ink-dim); }
-.tablet-controllers__grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); min-height: 0; gap: 8px; }
-.tablet-controllers__grid iframe { display: block; width: 100%; height: 100%; min-width: 0; border: 1px solid #3b403a; border-radius: 16px; }
+.tablet-controllers__header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.tablet-controllers__header h1 { margin: 0; font: 500 clamp(26px, 4vw, 48px)/1.3 var(--serif); }
+.tablet-controllers__header p { margin: 0.65rem 0 0; max-width: 36em; color: var(--ink-dim); line-height: 1.6; word-break: keep-all; }
+.tablet-controllers__word { flex: 0 0 auto; text-align: right; border-left: 1px solid var(--line); padding-left: clamp(12px, 3vw, 42px); }
+.tablet-controllers__word span { display: block; color: var(--ink-dim); font-size: 13px; }
+.tablet-controllers__word strong { display: block; margin-top: 4px; color: var(--accent); font: 500 clamp(23px, 3.8vw, 46px)/1.35 var(--serif); }
+.tablet-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-dim); font-size: 14px; }
+.tablet-progress__marks { display: flex; gap: 5px; }
+.tablet-progress__marks i { width: 11px; height: 6px; border-radius: 3px; background: #43453e; }
+.tablet-progress__marks i.filled { background: var(--accent); }
+.tablet-controllers__grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); min-height: 0; gap: clamp(4px, 1.1vw, 16px); }
+.tablet-finger { --finger-color: var(--wc-word); display: grid; grid-template-rows: auto minmax(0,1fr); padding: clamp(8px, 2vh, 24px) 3px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); text-align: center; user-select: none; -webkit-user-select: none; }
+.tablet-finger h2 { margin: 0; font-size: clamp(16px, 2.4vw, 28px); font-weight: 500; }
+.tablet-finger .controller-fader__rail { width: 12px; }
+.tablet-finger .controller-fader__handle { width: clamp(44px, 8vw, 96px); height: clamp(34px, 6vh, 54px); border-radius: 10px; }
+.tablet-finger__unavailable { display: grid; align-content: center; justify-items: center; gap: 12px; font-size: 14px; color: var(--ink-dim); word-break: keep-all; }
+.tablet-finger__unavailable button { min-height: 44px; padding: 4px; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
+.projector {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
+  height: 100dvh;
+  overflow: hidden;
+}
+.projector__hand { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.projector__mark {
+  position: absolute;
+  z-index: 1;
+  top: clamp(28px, 4.5vh, 48px);
+  left: clamp(26px, 3.125vw, 82px);
+  color: var(--ink-dim);
+  pointer-events: none;
+}
+/* Keep the camera near its original framing and crop the space to the hand’s right. */
+.projector__hand .hand-stage { right: auto; width: calc(100% + min(5vw, 8vh)); }
+/* Align the light with the grid track so its glow reaches both panels. */
+.projector::after {
+  content: "";
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  inset-block: 0;
+  right: 0;
+  width: clamp(20px, 1.875vw, 36px);
+  transform: translateX(50%);
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 7% 44% at center, rgb(255 241 207 / 36%), rgb(245 220 173 / 16%) 44%, transparent),
+    radial-gradient(ellipse 23% 47% at center, rgb(232 201 148 / 18%), rgb(219 188 135 / 6%) 52%, transparent),
+    radial-gradient(ellipse 50% 50% at center, rgb(214 184 129 / 8%), rgb(206 174 124 / 3%) 55%, transparent);
+}
+.projector .wc-stage { container-type: inline-size; min-height: 0; height: 100%; }
+.projector .wc-title-core > h1 { font-size: clamp(30px, 8cqw, 96px); }
+.projector .wc-sentence { font-size: clamp(20px, 4.2cqw, 58px); }
+.projector .wc-sentence.is-long { font-size: clamp(18px, 3.7cqw, 48px); }
+.projector .wc-orbit-one { width: 90%; }
+.projector .wc-orbit-two { width: 74%; }
+.projector .wc-orbit-three { width: 48%; }
+.projector .wc-stage-top, .projector .wc-stage-bottom { left: 5%; right: 5%; }
+.projector .wc-stage-top { justify-content: flex-end; }
 .controller-screen--panel { grid-template-rows: auto minmax(0, 1fr) auto; padding: 20px 12px 12px; gap: 8px; max-width: none; }
 .controller-screen--panel .controller-name { font-size: clamp(24px, 12vw, 40px); letter-spacing: 0; }
 .controller-screen--panel .controller-release { min-height: 44px; margin: 0; font-size: 12px; }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import VirtualHand from './components/VirtualHand';
 import Controller from './pages/Controller';
 import TabletControllers from './pages/TabletControllers';
 import Exhibition from './pages/Exhibition';
@@ -26,6 +27,7 @@ import {
 export default function App()
 {
   const [handState, setHandState] = useState<HandState>(INITIAL_HAND_STATE);
+  const [resetSerial, setResetSerial] = useState(0);
   const [controllerState, setControllerState] = useState<ControllerState>(INITIAL_CONTROLLER_STATE);
   const [participationSummary, setParticipationSummary] = useState<ParticipationSummary>(INITIAL_PARTICIPATION_SUMMARY);
   const [recognitionState, setRecognitionState] = useState<RecognitionState>(INITIAL_RECOGNITION_STATE);
@@ -35,12 +37,14 @@ export default function App()
 
   useEffect(() =>
   {
+    const onHandReset = () => setResetSerial(value => value + 1);
     const onConnect = () => setServerOnline(true);
     const onDisconnect = () => setServerOnline(false);
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('hand:state', setHandState);
+    socket.on('hand:reset', onHandReset);
     socket.on('controller:state', setControllerState);
     socket.on('participation:summary', setParticipationSummary);
     socket.on('recognition:state', setRecognitionState);
@@ -58,6 +62,7 @@ export default function App()
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('hand:state', setHandState);
+      socket.off('hand:reset', onHandReset);
       socket.off('controller:state', setControllerState);
       socket.off('participation:summary', setParticipationSummary);
       socket.off('recognition:state', setRecognitionState);
@@ -69,11 +74,20 @@ export default function App()
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/controllers" element={<TabletControllers serverOnline={serverOnline} latestWord={wordCloud.latestWord} correcting={recognitionState.correcting} />} />
+        <Route path="/controllers" element={<TabletControllers serverOnline={serverOnline} latestWord={wordCloud.latestWord} recognition={recognitionState} hand={handState} resetSerial={resetSerial} />} />
         <Route path="/" element={<Navigate to="/exhibition" replace />} />
         <Route path="/exhibition" element={<Exhibition serverOnline={serverOnline} recognitionState={recognitionState} wordCloudState={wordCloud} />} />
         <Route path="/display/latest-word" element={<WordDisplay recognitionState={recognitionState} serverOnline={serverOnline} />} />
-        {/* 손 화면과 단어 화면은 서로 다른 디스플레이에 띄운다 */}
+        <Route path="/projector" element={
+          <div className="projector">
+            <section className="projector__hand" aria-label="손 조각">
+              <VirtualHand handState={handState} orientation={recognitionState.current.orientation} />
+              <span className="exhibition-mark projector__mark">GeSTure<span className="exhibition-mark__dot">.</span></span>
+            </section>
+            <WordCloudDisplay wordCloud={wordCloud} serverOnline={serverOnline} projected />
+          </div>
+        } />
+        <Route path="/display/projector" element={<Navigate to="/projector" replace />} />
         <Route
           path="/display/hand"
           element={
@@ -90,13 +104,13 @@ export default function App()
           element={<WordCloudDisplay wordCloud={wordCloud} serverOnline={serverOnline} />}
         />
         <Route path="/display" element={<Navigate to="/display/hand" replace />} />
-        <Route path="/join" element={<Controller handState={handState} serverOnline={serverOnline} />} />
+        <Route path="/join" element={<Controller handState={handState} serverOnline={serverOnline} resetSerial={resetSerial} />} />
         <Route path="/check" element={<ConnectionCheck serverOnline={serverOnline} />} />
         <Route
           path="/join/qr"
           element={<JoinQr serverOnline={serverOnline} controllerState={controllerState} />}
         />
-        <Route path="/control/:finger" element={<Controller handState={handState} serverOnline={serverOnline} />} />
+        <Route path="/control/:finger" element={<Controller handState={handState} serverOnline={serverOnline} resetSerial={resetSerial} />} />
         <Route
           path="/monitor"
           element={

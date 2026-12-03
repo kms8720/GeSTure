@@ -16,8 +16,7 @@ let calls: unknown[] = [];
 let rejectReview = false;
 let malformed = false;
 let stallBody = false;
-let stallReview = false;
-let firstDelay = 0;
+let expireOnReview: (() => void) | undefined;
 let wrongPair = false;
 let reviewOverrides: Record<string, unknown> = {};
 const mock = createServer((request, response) =>
@@ -28,16 +27,16 @@ const mock = createServer((request, response) =>
   {
     calls.push(JSON.parse(body));
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    if (stallBody || (stallReview && calls.length === 2)) { response.flushHeaders(); return; }
+    if (stallBody) { response.flushHeaders(); return; }
+    if (expireOnReview && calls.length === 2) { response.flushHeaders(); expireOnReview(); return; }
     const content = calls.length === 1 ? { candidates: wrongPair ? ['서로의 대답을 듣고 나니 마음에 평화가 찾아왔다.'] : [first, second] } : { ...acceptedReview, best: rejectReview ? -1 : 1, coherent: !rejectReview, ...reviewOverrides };
     const output = JSON.stringify({ message: { content: malformed ? '{invalid' : JSON.stringify(content) } });
-    if (calls.length === 1 && firstDelay) setTimeout(() => response.end(output), firstDelay);
-    else response.end(output);
+    response.end(output);
   });
 });
 await new Promise<void>((resolve) => mock.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${(mock.address() as { port: number }).port}`;
-beforeEach(() => { process.env.OLLAMA_URL = origin; calls = []; rejectReview = false; malformed = false; stallBody = false; stallReview = false; firstDelay = 0; wrongPair = false; reviewOverrides = {}; });
+beforeEach(() => { process.env.OLLAMA_URL = origin; calls = []; rejectReview = false; malformed = false; stallBody = false; expireOnReview = undefined; wrongPair = false; reviewOverrides = {}; });
 after(async () =>
 {
   if (originalOrigin === undefined) delete process.env.OLLAMA_URL;
@@ -92,13 +91,18 @@ test('the deadline bounds stalled response bodies and cancellation stops the com
   await assert.rejects(task);
 });
 
-test('writing and reviewing share one total deadline instead of restarting the clock', async () =>
+test('writing and reviewing share one total deadline instead of restarting the clock', async (t) =>
 {
-  firstDelay = 70; stallReview = true;
-  const start = Date.now();
-  await assert.rejects(generateCloudSentence(known, new AbortController().signal, { timeoutMs: 120 }));
+  const deadline = new AbortController();
+  const timedOut = new DOMException('deadline', 'TimeoutError');
+  const timer = t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    assert.equal(ms, 120);
+    return deadline.signal;
+  });
+  expireOnReview = () => deadline.abort(timedOut);
+  await assert.rejects(generateCloudSentence(known, new AbortController().signal, { timeoutMs: 120 }), { name: 'TimeoutError' });
   assert.equal(calls.length, 2);
-  assert.ok(Date.now() - start < 300);
+  assert.equal(timer.mock.callCount(), 1);
 });
 
 
@@ -200,4 +204,32 @@ test('the reviewer selects from the remaining candidates after repeated text is 
   assert.equal(sentenceText(result), second);
   const reviewer = calls[1] as { format: { properties: { best: { enum: number[] } } } };
   assert.deepEqual(reviewer.format.properties.best.enum, [-1, 0]);
+});
+
+test('school rejects a repeated image frame across different word pairs before the reviewer call', async () =>
+{
+  const { validateModelSentence } = await import('./sentenceComposition.js');
+  const old = [first, second].map((line) => validateModelSentence({
+    words: ['아침', '평화'], text: line.replace('새벽', '아침').replace('보람', '평화')
+  }, ['아침', '평화'])!);
+  const result = await generateCloudSentence(known, new AbortController().signal, { profile: 'school', recent: old });
+  assert.equal(result, null);
+  assert.equal(calls.length, 1);
+});
+
+test('school allows poetic questions without weakening the Jeju declarative validator', () =>
+{
+  const text = '불이 꺼진 창에 달 하나와 바다 하나를 그려 놓은 이는 누구일까?';
+  assert.equal(parseSentenceCandidates({ candidates: [text] }, ['달', '바다'], 'school').length, 1);
+  assert.equal(parseSentenceCandidates({ candidates: [text] }, ['달', '바다']).length, 0);
+  assert.equal(parseSentenceCandidates({ candidates: [text + ' 또 누구일까?'] }, ['달', '바다'], 'school').length, 0);
+});
+
+test('school accepts a poetic image from the reviewed candidate without requiring a two-person scene', async () =>
+{
+  reviewOverrides = { best: 0, image: '각자의 몸짓으로 표현한' };
+  const selected = await generateCloudSentence(known, new AbortController().signal, { profile: 'school', turn: 2 });
+  assert.ok(selected);
+  assert.equal(sentenceText(selected), first);
+  assert.equal(calls.length, 2);
 });

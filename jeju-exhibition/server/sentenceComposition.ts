@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto';
-import { CloudSentence, SentencePart } from '../shared/wordCloud.js';
-import { EXHIBITION_THEME } from '../shared/exhibitionTheme.js';
+import { CloudSentence, SentencePart, sentenceText } from '../shared/wordCloud.js';
+import { EXHIBITION_THEME, ExhibitionProfile, SCHOOL_THEME } from '../shared/exhibitionTheme.js';
+import { repeatsRecentForm, schoolFallbackParts, schoolWritingDirection } from './schoolPoetry.js';
+import { particle } from './hangul.js';
 import { hasBlockedWords } from './wordCorrection.js';
 
 const part = (text: string, source = ''): SentencePart => ({ text, source });
-function particle(word: string, closed: string, open: string): string
-{
-  return (word.charCodeAt(word.length - 1) - 0xac00) % 28 === 0 ? open : closed;
-}
 
 function sentence(parts: SentencePart[], origin: CloudSentence['origin']): CloudSentence
 {
@@ -15,7 +13,12 @@ function sentence(parts: SentencePart[], origin: CloudSentence['origin']): Cloud
   return { id: createHash('sha256').update(text).digest('hex').slice(0, 16), parts, origin };
 }
 
-/** 검토 실패 시에도 같은 두 단어를 공동 표현의 소재로 삼는다. AI 검토 문장과 구분해 표시한다. */
+export function schoolFallbackSentences(words: string[]): CloudSentence[]
+{
+  return schoolFallbackParts(words).map((parts) => sentence(parts, 'template'));
+}
+
+/** 제주 전시의 기본 연결 문장. */
 export function createFallbackSentence(words: string[]): CloudSentence
 {
   const [a, b] = words;
@@ -26,13 +29,14 @@ export function createFallbackSentence(words: string[]): CloudSentence
 }
 
 /** 실제 단어 노드와 문장 안의 위치를 연결한다. 같은 단어의 중복 사용은 애니메이션을 깨므로 거부한다. */
-export function validateModelSentence(value: unknown, knownWords: string[]): CloudSentence | null
+export function validateModelSentence(value: unknown, knownWords: string[], profile: ExhibitionProfile = 'jeju'): CloudSentence | null
 {
   const candidate = value as { text?: unknown; words?: unknown } | null;
   if (!candidate || typeof candidate.text !== 'string' || !Array.isArray(candidate.words)) return null;
   const text = candidate.text.normalize('NFC').trim().replace(/\s+/g, ' ');
-  if (text.length < 12 || text.length > 70 || !/^[가-힣 ,.'‘’“”·…-]+$/u.test(text) ||
-      !text.endsWith('다.') || (text.match(/\./g)?.length ?? 0) !== 1 || hasBlockedWords(text)) return null;
+  const ending = profile === 'school' ? /[가-힣][.?!]$/u : /다\.$/u;
+  if (text.length < 12 || text.length > 70 || !/^[가-힣 ,.?!'‘’“”·…-]+$/u.test(text) ||
+      !ending.test(text) || (text.match(/[.?!]/g)?.length ?? 0) !== 1 || hasBlockedWords(text)) return null;
   const words = candidate.words;
   if (words.length < 2 || words.length > 3 || new Set(words).size !== words.length ||
       words.some((word) => typeof word !== 'string' || !knownWords.includes(word))) return null;
@@ -58,7 +62,7 @@ export function validateModelSentence(value: unknown, knownWords: string[]): Clo
   return found.size === words.length ? sentence(parts, 'model') : null;
 }
 
-export function parseSentenceCandidates(value: unknown, words: string[]): CloudSentence[]
+export function parseSentenceCandidates(value: unknown, words: string[], profile: ExhibitionProfile = 'jeju'): CloudSentence[]
 {
   if (words.length !== 2 || new Set(words).size !== 2) return [];
   const candidates = (value as { candidates?: unknown } | null)?.candidates;
@@ -68,8 +72,8 @@ export function parseSentenceCandidates(value: unknown, words: string[]): CloudS
   {
     // 완결 어미 뒤의 마침표를 생략한 모델 응답에도 문장부호만 보완한다.
     const trimmed = typeof text === 'string' ? text.trim() : text;
-    const punctuated = typeof trimmed === 'string' && trimmed.endsWith('다') ? trimmed + '.' : trimmed;
-    return validateModelSentence({ text: punctuated, words }, words);
+    const punctuated = typeof trimmed === 'string' && (profile === 'school' ? /[가-힣]$/u.test(trimmed) : trimmed.endsWith('다')) ? trimmed + '.' : trimmed;
+    return validateModelSentence({ text: punctuated, words }, words, profile);
   }).filter((entry): entry is CloudSentence => entry !== null);
   return valid.filter((entry, index) => valid.findIndex((other) => entry.id === other.id) === index);
 }
@@ -103,8 +107,42 @@ async function requestModel(prompt: string, signal: AbortSignal, numPredict: num
   return JSON.parse(body.message?.content ?? 'null');
 }
 
+export type SentenceOptions = {
+  timeoutMs?: number;
+  avoidSentences?: string[];
+  profile?: ExhibitionProfile;
+  turn?: number;
+  recent?: CloudSentence[];
+};
+
+async function generateSchoolSentence(words: string[], signal: AbortSignal, options: SentenceOptions, format: Record<string, unknown>): Promise<CloudSentence | null>
+{
+  const recent = options.recent ?? [];
+  const avoid = options.avoidSentences ?? [];
+  const prompt = `학교 전시 ${SCHOOL_THEME.name}의 화면에 나타날 새로운 한국어 시 한 줄을 두 가지로 써라.
+필수 단어 ${JSON.stringify(words)}. 각 줄에 두 단어 모두 원형 그대로 한 번씩. 각 줄은 한 문장이다.
+이번 시선: ${schoolWritingDirection(options.turn ?? 0)}
+두 단어가 실제로 보이거나 들리거나 만져지는 하나의 장면을 만든다. 시점, 문장 첫머리, 동사를 다르게 쓴다. 교훈이나 뜻풀이는 생략한다.
+최근 문장과 다른 장면을 쓴다: ${JSON.stringify(recent.slice(-3).map(sentenceText))}
+남의 시구를 인용하지 않는다. JSON candidates에 새로 쓴 문장 문자열 두 개만 넣는다.`;
+  const candidates = parseSentenceCandidates(await requestModel(prompt, signal, 160, 0.85, format), words, 'school')
+    .filter((candidate) => !avoid.includes(sentenceText(candidate)) && !repeatsRecentForm(candidate, recent));
+  if (!candidates.length) return null;
+  const review = await requestModel(`한국어 시 편집자다. 필수 단어 ${JSON.stringify(words)}. 후보 ${JSON.stringify(candidates.map(sentenceText))}.
+두 단어가 구체적인 장면 속에서 연결되며, 한국어로 자연스럽게 읽히고 전시장 관람객에게 적절한 시 한 줄을 고른다. 생략과 비유를 허용한다.
+best에 후보 번호(첫째 0, 둘째 1), image에 장면을 가장 잘 보여 주는 구절을 원문 그대로 넣는다. 적합한 후보가 없으면 best=-1, image=""이다.`,
+    signal, 95, 0, { type: 'object', properties: {
+      best: { type: 'integer', enum: [-1, ...candidates.map((_, i) => i)] },
+      image: { type: 'string', maxLength: 70 }
+    }, required: ['best', 'image'], additionalProperties: false }) as { best?: unknown; image?: unknown } | null;
+  if (!review || !Number.isInteger(review.best) || typeof review.image !== 'string') return null;
+  const selected = candidates[review.best as number];
+  const evidence = review.image.trim();
+  return selected && evidence.length >= 3 && sentenceText(selected).includes(evidence) ? selected : null;
+}
+
 /** 단어 선택은 호출자가 끝낸다. 모델은 고정된 두 단어로 문장만 작성한다. */
-export async function generateCloudSentence(words: string[], signal: AbortSignal, options: { timeoutMs?: number; avoidSentences?: string[] } = {}): Promise<CloudSentence | null>
+export async function generateCloudSentence(words: string[], signal: AbortSignal, options: SentenceOptions = {}): Promise<CloudSentence | null>
 {
   if (words.length !== 2 || new Set(words).size !== 2) return null;
   const timeout = options.timeoutMs ?? Number(process.env.SENTENCE_DEADLINE_MS ?? 18000);
@@ -117,6 +155,7 @@ export async function generateCloudSentence(words: string[], signal: AbortSignal
       type: 'array', minItems: 2, maxItems: 2, items: { type: 'string', maxLength: 70 }
     } }, required: ['candidates'], additionalProperties: false
   };
+  if (options.profile === 'school') return generateSchoolSentence(words, bounded, options, writerSchema);
   const candidates = parseSentenceCandidates(await requestModel(`제주 ${EXHIBITION_THEME.event} 전시 문장을 쓴다.
 각 문장은 두 관객이 하나의 작품을 함께 만드는 짧은 장면이다. 한 사람이 첫 소재를 표현하고, 다른 사람이 둘째 소재를 다른 방법으로 보탠다. 사람의 행동을 구체적으로 쓴다.
 출력 예시. 입력 ["바람","온기"]

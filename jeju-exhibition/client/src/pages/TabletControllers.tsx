@@ -1,36 +1,84 @@
-import { FINGER_LABELS, FINGER_ORDER } from '../socket/types';
+import { useEffect, useRef, useState } from 'react';
+import FingerSlider from '../components/FingerSlider';
+import { createSocket } from '../socket/socket';
+import { loadToken } from '../socket/participantToken';
+import { FINGER_LABELS, FINGER_ORDER, FingerName, HandState, ParticipantState, RecognitionState } from '../socket/types';
+
+function TabletFinger({ finger, value, resetSerial }: { finger: FingerName; value: number; resetSerial: number })
+{
+  // Each finger keeps its own assigned role, while all five sliders share one touch surface.
+  const connection = useRef<ReturnType<typeof createSocket> | null>(null);
+  const [token] = useState(() => loadToken(`gesture-tablet-${finger}`));
+  const [participant, setParticipant] = useState<ParticipantState | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() =>
+  {
+    const controller = createSocket();
+    connection.current = controller;
+    controller.on('connect', () => controller.emit('participant:join', { token, finger }));
+    controller.on('disconnect', () => { setParticipant(null); setError(''); });
+    controller.on('participant:state', (next: ParticipantState) => { setParticipant(next); setError(''); });
+    controller.on('participant:error', (event: { message?: string }) => setError(event.message || '연결할 수 없습니다.'));
+    controller.connect();
+    return () => {
+      controller.removeAllListeners();
+      controller.disconnect();
+      connection.current = null;
+    };
+  }, [finger, token]);
+
+  const assigned = participant?.status === 'assigned' && participant.finger === finger;
+  const labelId = `tablet-finger-${finger}`;
+  return (
+    <section className="tablet-finger" aria-labelledby={labelId}>
+      <h2 id={labelId}>{FINGER_LABELS[finger]}</h2>
+      {assigned ? <FingerSlider key={resetSerial} value={value} labelledBy={labelId} onChange={next => {
+        const controller = connection.current;
+        if (controller?.connected) controller.emit('finger:update', { value: next });
+      }} /> : (
+        <div className="tablet-finger__unavailable" role="status">
+          {error || (participant?.status === 'waiting' ? '조종 자리 대기 중' :
+            participant?.status === 'released' ? '조종이 종료되었습니다' : '연결 중…')}
+          {(error || participant?.status === 'released') && <button type="button"
+            onClick={() => connection.current?.emit('participant:join', { token, finger })}>다시 연결</button>}
+        </div>
+      )}
+    </section>
+  );
+}
 
 type TabletControllersProps = {
   serverOnline: boolean;
   latestWord: string;
-  correcting: boolean;
+  recognition: RecognitionState;
+  hand: HandState;
+  resetSerial: number;
 };
 
-export default function TabletControllers({ serverOnline, latestWord, correcting }: TabletControllersProps)
+export default function TabletControllers({ serverOnline, latestWord, recognition, hand, resetSerial }: TabletControllersProps)
 {
+  const { slots, slotsNeeded, correcting } = recognition;
   return (
     <main className="tablet-controllers">
       <header className="tablet-controllers__header">
-        <h1>GeSTure</h1>
-        <p>위로 펴고, 아래로 접어 보세요.</p>
-        <span role="status">{serverOnline ? '연결됨' : '연결을 기다리고 있습니다'}</span>
+        <div>
+          <h1>손 조종기</h1>
+          <p>위로 밀면 펴지고 아래로 밀면 접힙니다. 손 모양을 만들고 잠시 멈춰 보세요.</p>
+        </div>
+        <div className="tablet-controllers__word" aria-live="polite">
+          <span>최근 단어</span><strong>{latestWord || '—'}</strong>
+        </div>
       </header>
-      <section className="tablet-controllers__word" aria-label="최근 생성된 단어" aria-live="polite" aria-atomic="true">
-        <p className="tablet-controllers__word-label">함께 만든 단어</p>
-        {latestWord ? <h2 className="tablet-controllers__word-value">{latestWord}</h2> :
-          <p className="tablet-controllers__word-empty">우리의 움직임이 단어가 됩니다.</p>}
-        <p className="tablet-controllers__word-status">
-          {!serverOnline ? '연결이 복구되면 새 단어가 표시됩니다.' : correcting ?
-            '움직임을 단어로 만들고 있어요' : latestWord ?
-              '다음 단어도 함께 만들어 보세요.' : '손가락을 움직이고 잠시 머물러 보세요.'}
-        </p>
-      </section>
-      <section className="tablet-controllers__grid" aria-label="다섯 손가락 조종기">
-        {FINGER_ORDER.map(finger => (
-          <iframe key={finger} title={`${FINGER_LABELS[finger]} 조종기`}
-            src={`/control/${finger}?preview=1&panel=1`} />
-        ))}
-      </section>
+      <div className="tablet-progress" role="status">
+        <span>{!serverOnline ? '작품에 다시 연결하는 중…' : correcting ? '움직임을 단어로 만드는 중…' : '모은 손 모양'}</span>
+        <span className="tablet-progress__marks" aria-hidden="true">{Array.from({ length: slotsNeeded }, (_, i) =>
+          <i key={i} className={correcting || i < slots.length ? 'filled' : ''} />)}</span>
+        <span>{correcting ? slotsNeeded : slots.length} / {slotsNeeded}</span>
+      </div>
+      <div className="tablet-controllers__grid">
+        {FINGER_ORDER.map(finger =>
+          <TabletFinger key={finger} finger={finger} value={hand[finger]} resetSerial={resetSerial} />)}
+      </div>
     </main>
   );
 }

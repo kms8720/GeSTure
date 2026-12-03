@@ -9,6 +9,11 @@ const JONGSEONG_INDEX = new Map(JONGSEONG.map((jamo, index) => [jamo, index]));
 const SYLLABLE_BASE = 0xac00;
 const SYLLABLE_LAST = 0xd7a3;
 
+export function particle(word: string, closed: string, open: string): string
+{
+  return (word.charCodeAt(word.length - 1) - SYLLABLE_BASE) % 28 === 0 ? open : closed;
+}
+
 /** 겹받침을 낱자로 풀어 쓴다. 이 전시가 만들 수 있는 자모는 31개 기본 낱자뿐이다 */
 const JONGSEONG_PARTS: Record<string, string[]> = {
   'ㄳ': ['ㄱ', 'ㅅ'], 'ㄵ': ['ㄴ', 'ㅈ'], 'ㄶ': ['ㄴ', 'ㅎ'],
