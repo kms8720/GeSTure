@@ -8,7 +8,7 @@
 - [전시 개요·결과](jeju-exhibition/docs/jeju-open-senses-2026.md)와 [최종 단어 TXT](jeju-exhibition/docs/jeju-open-senses-2026-words.txt)를 추가하고 루트 README에서 연결했다. 최종 구름의 고유 단어 34개를 순서대로 보관했다. 시작 단어 5개를 포함하며, 입력 확정 기록 53건·고유 30개와의 차이를 설명했다. 관람객 수로 해석하지 않는다.
 - 사용자 요청에 따라 최종 단어 목록을 공개 보관한다. 전체 운영 JSON·입력 이력 TXT·로그·설정·운영자 키는 계속 로컬에 둔다. 리허설·QA는 집계에서 제외했다.
 - 기준 자료는 `jeju-exhibition/data/exhibitions/jeju-open-senses/`의 JSON·TXT다. 최종 단어 34개의 순서·내용 일치, 53건·고유 30개 집계, 시작 단어와의 관계, 원본 파일 체크섬 유지, 로컬 문서 링크 24개와 diff 검사를 통과했다. 문서와 단어 보관만 변경하며 실행 동작·의존성·저장 형식은 그대로다. 앱·모델·자동 테스트는 새로 실행하지 않았다. Mac mini의 설치·재시작·데이터 전환은 필요 없다.
-- 작업 브랜치: `docs/jeju-exhibition-results-20261203`. 사용자가 GitHub 반영을 요청했으며 최종 원격 `main` 반영 상태는 작업 PR에서 확인한다.
+- 작업 브랜치: `docs/jeju-exhibition-results-20261203`, 기록·검증 커밋: `7f22e92`, [PR #33](https://github.com/kms8720/GeSTure/pull/33). 사용자가 GitHub 반영을 요청했으며 최종 원격 `main` 반영 여부와 병합 커밋은 이 PR에서 확인한다. 후속 커밋은 이 PR 연결 문서 보완이다.
 
 ## 2026-11-14 Mac mini 수정 통합·GitHub 반영 기록
 
