@@ -17,12 +17,14 @@ function Hand({ handState }: { handState: HandState })
   const gltf = useLoader(GLTFLoader, MODEL_PATH);
   const rigText = useLoader(THREE.FileLoader, RIG_PATH) as string;
   const invalidate = useThree((state) => state.invalidate);
-  const { model, scale, offset, pivots, cleanedGeometries } = useMemo(() =>
+  const { model, scale, offset, base, pivots, cleanedGeometries } = useMemo(() =>
   {
     const rig = JSON.parse(rigText) as Rig;
     // Rigid, individually segmented meshes; the export does not contain a skin.
     const model = gltf.scene.clone(true);
     const cleanedGeometries = removePinkyScanFragments(model);
+    // 엄지 관절의 검은 고리는 엄지보다 굵어 옆으로 튀어나오고, 굽히면 두 고리가 어긋난다. 회색 베어링이 관절을 가리므로 뺀다.
+    for (const name of ['thumb_joint_collar_0_0', 'thumb_joint_collar_1_0', 'thumb_joint_collar_1_1']) model.getObjectByName(name)?.removeFromParent();
     model.traverse((object) =>
     {
       if (object instanceof THREE.Mesh) { object.castShadow = true; object.receiveShadow = true; }
@@ -33,6 +35,21 @@ function Hand({ handState }: { handState: HandState })
     const center = bounds.getCenter(new THREE.Vector3());
     const scale = HEIGHT / size.y;
     const offset: [number, number, number] = [-center.x * scale, FLOOR - bounds.min.y * scale, -center.z * scale];
+    // 손 전체 상자의 중심은 엄지·손가락 쪽으로 치우친다. 원판은 손목 단면(맨 아래 3%)의 중심에 둔다.
+    const wrist = new THREE.Box3();
+    const vertex = new THREE.Vector3();
+    model.traverse((object) =>
+    {
+      if (!(object instanceof THREE.Mesh)) return;
+      const positions = object.geometry.getAttribute('position');
+      for (let i = 0; i < positions.count; i++)
+      {
+        vertex.fromBufferAttribute(positions, i).applyMatrix4(object.matrixWorld);
+        if (vertex.y < bounds.min.y + size.y * 0.03) wrist.expandByPoint(vertex);
+      }
+    });
+    const wristCenter = wrist.getCenter(new THREE.Vector3());
+    const base: [number, number, number] = [wristCenter.x * scale + offset[0], FLOOR - 0.045, wristCenter.z * scale + offset[2]];
     const pivots = (Object.entries(rig.fingers) as [FingerName, Rig['fingers'][FingerName]][]).flatMap(([finger, config]) =>
       config.pivots.map((name, index) =>
       {
@@ -43,7 +60,7 @@ function Hand({ handState }: { handState: HandState })
           target: new THREE.Quaternion(), rotation: new THREE.Quaternion() };
       })
     );
-    return { model, scale, offset, pivots, cleanedGeometries };
+    return { model, scale, offset, base, pivots, cleanedGeometries };
   }, [gltf.scene, rigText]);
   useEffect(() => () => { for (const geometry of cleanedGeometries) geometry.dispose(); }, [cleanedGeometries]);
   useEffect(() => invalidate(), [handState, invalidate, model]);
@@ -62,7 +79,13 @@ function Hand({ handState }: { handState: HandState })
     // Stop using the GPU continuously once the sculpture is stationary.
     if (moving) invalidate();
   });
-  return <group position={offset} scale={scale}><primitive object={model} /></group>;
+  return <>
+    <mesh position={base} receiveShadow>
+      <cylinderGeometry args={[1.35, 1.38, 0.07, 64]} />
+      <meshStandardMaterial color="#282a25" roughness={0.65} metalness={0.25} />
+    </mesh>
+    <group position={offset} scale={scale}><primitive object={model} /></group>
+  </>;
 }
 
 function CameraFraming()
@@ -101,10 +124,6 @@ function Gallery({ handState }: { handState: HandState })
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, FLOOR - 0.08, 0]} receiveShadow>
       <planeGeometry args={[100, 100]} />
       <meshStandardMaterial color="#171916" roughness={0.95} />
-    </mesh>
-    <mesh position={[0, FLOOR - 0.045, 0]} receiveShadow>
-      <cylinderGeometry args={[1.35, 1.38, 0.07, 64]} />
-      <meshStandardMaterial color="#282a25" roughness={0.65} metalness={0.25} />
     </mesh>
     <Hand handState={handState} />
   </>;
