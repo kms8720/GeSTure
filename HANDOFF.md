@@ -2,6 +2,14 @@
 
 이 파일이 개발 환경과 Mac mini가 공유하는 인수인계 기록이다. 변경 내용·검증 상태·다음 작업은 날짜별 항목으로 이곳에 모은다. 로컬과 GitHub에서는 같은 파일의 버전을 확인하며, 기기별 기록 파일은 따로 만들지 않는다. 공통 설치·실행 방법은 [Mac mini 실행·검수 안내](jeju-exhibition/docs/mac-mini-handoff.md)를 참고한다.
 
+## 2026-12-03 제주 열린감각 전시 개요·최종 단어 보관
+
+- 사용자 요청으로 2026 제주 열린감각 TECH 영역의 전시 개요와 최종 쌓인 단어만 간단히 정리해 GitHub에 반영한다. 시작 시 `git fetch origin` 후 로컬 `HEAD`와 원격 `main`이 모두 `ce4a3338b1adfb96f81b6456c5d60ca7ee2244a0`임을 확인했다. 기존 전시 수정은 [PR #32](https://github.com/kms8720/GeSTure/pull/32)로 이미 병합됐고 미커밋 구현은 없었다. 아래 과거 항목의 ‘미반영’은 당시 상태다.
+- [전시 개요·결과](jeju-exhibition/docs/jeju-open-senses-2026.md)와 [최종 단어 TXT](jeju-exhibition/docs/jeju-open-senses-2026-words.txt)를 추가하고 루트 README에서 연결했다. 최종 구름의 고유 단어 34개를 순서대로 보관했다. 시작 단어 5개를 포함하며, 입력 확정 기록 53건·고유 30개와의 차이를 설명했다. 관람객 수로 해석하지 않는다.
+- 사용자 요청에 따라 최종 단어 목록을 공개 보관한다. 전체 운영 JSON·입력 이력 TXT·로그·설정·운영자 키는 계속 로컬에 둔다. 리허설·QA는 집계에서 제외했다.
+- 기준 자료는 `jeju-exhibition/data/exhibitions/jeju-open-senses/`의 JSON·TXT다. 최종 단어 34개의 순서·내용 일치, 53건·고유 30개 집계, 시작 단어와의 관계, 원본 파일 체크섬 유지, 로컬 문서 링크 24개와 diff 검사를 통과했다. 문서와 단어 보관만 변경하며 실행 동작·의존성·저장 형식은 그대로다. 앱·모델·자동 테스트는 새로 실행하지 않았다. Mac mini의 설치·재시작·데이터 전환은 필요 없다.
+- 작업 브랜치: `docs/jeju-exhibition-results-20261203`, 기록·검증 커밋: `7f22e92`, [PR #33](https://github.com/kms8720/GeSTure/pull/33). 사용자가 GitHub 반영을 요청했으며 최종 원격 `main` 반영 여부와 병합 커밋은 이 PR에서 확인한다. 후속 커밋은 이 PR 연결 문서 보완이다.
+
 ## 2026-11-14 Mac mini 수정 통합·GitHub 반영 기록
 
 - 사용자가 지금까지의 수정 사항과 HANDOFF를 GitHub에 반영하도록 승인했다. 로컬 기준 `edee5c9`의 변경과 최신 원격 `a53c0c3`의 iPad 조종기·최신 단어 표시를 통합했다. 작업 브랜치는 `fix/mac-mini-exhibition-20261114`다. 아래 항목의 ‘GitHub 미반영’은 각 작업 당시의 상태다.
