@@ -126,7 +126,7 @@ export default function VirtualHand({ handState }: {
   handState: HandState; orientation: Orientation | null; framing?: 'portrait' | 'landscape';
 })
 {
-  return <div className="hand-stage" aria-label="다섯 관객의 움직임으로 완성되는 손">
+  return <div className="hand-stage" aria-label="조종기에 따라 움직이는 손">
     <ModelBoundary>
       <Suspense fallback={<div className="offline-banner" role="status">손을 준비하고 있습니다</div>}>
         <Canvas shadows={{ type: THREE.PCFShadowMap }} frameloop="demand" dpr={[1, 1.5]} camera={{ position: [0, 0.05, 10], fov: 34 }}

@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CloudSentence, EMPTY_WORD_CLOUD, WordCloudState, sentenceText, sentenceWords } from '../shared/wordCloud.js';
 import { isAllowedOutput } from './wordCorrection.js';
-import { createFallbackSentence, validateModelSentence } from './sentenceComposition.js';
-import { EXHIBITION_THEME } from '../shared/exhibitionTheme.js';
+import { createFallbackSentence, schoolFallbackSentences, SentenceOptions, validateModelSentence } from './sentenceComposition.js';
+import { repeatsRecentForm } from './schoolPoetry.js';
+import { EXHIBITION_THEME, ExhibitionProfile, SCHOOL_THEME } from '../shared/exhibitionTheme.js';
 export { generateCloudSentence } from './sentenceComposition.js';
 
 const MAX_WORDS = 50;
@@ -11,8 +12,9 @@ const MAX_SENTENCES = 80;
 
 type Options = {
   file: string;
+  profile?: ExhibitionProfile;
   onChange?: (state: WordCloudState) => void;
-  generate?: (words: string[], signal: AbortSignal, options: { avoidSentences: string[] }) => Promise<CloudSentence | null>;
+  generate?: (words: string[], signal: AbortSignal, options: SentenceOptions & { avoidSentences: string[] }) => Promise<CloudSentence | null>;
   debounceMs?: number;
   random?: () => number;
   autoGenerateMs?: number;
@@ -42,6 +44,13 @@ export class WordCloud
   private lastPair = '';
   private removedTexts = new Set<string>();
 
+  private poetryTurn = 0;
+
+  private get themeId(): string
+  {
+    return this.options.profile === 'school' ? SCHOOL_THEME.id : EXHIBITION_THEME.id;
+  }
+
   constructor(private options: Options)
   {
     if (!fs.existsSync(options.file)) return;
@@ -49,9 +58,14 @@ export class WordCloud
     {
       const saved = JSON.parse(fs.readFileSync(options.file, 'utf8'));
       if (![1, 2].includes(saved.version) || !Array.isArray(saved.words) || !Array.isArray(saved.sentences)) throw new Error('잘못된 저장 형식');
+      if (saved.sentenceTheme !== this.themeId && (saved.sentenceTheme === SCHOOL_THEME.id || this.options.profile === 'school'))
+        throw new Error('다른 전시의 저장 파일입니다. 전시별 파일 경로를 확인하세요.');
       const words: string[] = [...new Set<string>(saved.words.filter((word: unknown) => typeof word === 'string' && isAllowedOutput(word)))].slice(-MAX_WORDS);
-      this.state = { ...this.state, words, latestWord: words.includes(saved.latestWord) ? saved.latestWord : words[words.length - 1] ?? '' };
+      const seedsOnly = this.options.profile === 'school' && saved.latestWord === '';
+      const latestWord = seedsOnly || words.includes(saved.latestWord) ? saved.latestWord : words[words.length - 1] ?? '';
+      this.state = { ...this.state, words, latestWord };
       this.state.sentenceRevision = Number.isSafeInteger(saved.sentenceRevision) && saved.sentenceRevision >= 0 ? saved.sentenceRevision : 0;
+      this.poetryTurn = this.state.sentenceRevision;
       const sentences: CloudSentence[] = [];
       if (saved.version === 1)
       {
@@ -60,7 +74,7 @@ export class WordCloud
         const backup = `${options.file}.v1-backup`;
         if (!fs.existsSync(backup)) fs.copyFileSync(options.file, backup, fs.constants.COPYFILE_EXCL);
       }
-      else if (saved.sentenceTheme !== EXHIBITION_THEME.id)
+      else if (saved.sentenceTheme !== this.themeId)
       {
         // 주제 검토를 거치지 않은 이전 문장은 보관만 하고 새 전시에서는 재생하지 않는다.
         this.ensureFallbackSentence();
@@ -77,17 +91,19 @@ export class WordCloud
           {
             const sources = sentenceWords(entry);
             if (sources.length !== 2 || new Set(sources).size !== 2 || !sources.every((word) => words.includes(word))) continue;
-            rebuilt = createFallbackSentence(sources);
+            rebuilt = this.options.profile === 'school'
+              ? schoolFallbackSentences(sources).find((line) => sentenceText(line) === sentenceText(entry)) ?? null
+              : createFallbackSentence(sources);
             // 기본 문장은 명시적인 단어 위치로 복원한다. '장면'처럼 본문에도 있는 입력을 중복 노드로 읽지 않는다.
-            if (sentenceText(rebuilt) !== sentenceText(entry)) continue;
+            if (!rebuilt || sentenceText(rebuilt) !== sentenceText(entry)) continue;
           }
-          else if (entry.origin === 'model') rebuilt = validateModelSentence({ text: sentenceText(entry), words: sentenceWords(entry) }, words);
+          else if (entry.origin === 'model') rebuilt = validateModelSentence({ text: sentenceText(entry), words: sentenceWords(entry) }, words, this.options.profile);
           else continue;
           if (!rebuilt) continue;
           if (!sentences.some((sentence) => sentence.id === rebuilt.id)) sentences.push(rebuilt);
         }
       }
-      if (saved.version === 2 && saved.sentenceTheme === EXHIBITION_THEME.id) this.state.sentences = sentences.slice(-MAX_SENTENCES);
+      if (saved.version === 2 && saved.sentenceTheme === this.themeId) this.state.sentences = sentences.slice(-MAX_SENTENCES);
       const latest = this.state.sentences[this.state.sentences.length - 1];
       if (latest) this.lastPair = this.pairKey(sentenceWords(latest));
     }
@@ -198,10 +214,23 @@ export class WordCloud
     if (this.state.generating) { this.state.generating = false; this.publish(false); }
   }
 
+  private fallbackFor(words: string[], turn: number): CloudSentence | undefined
+  {
+    if (this.options.profile !== 'school') return createFallbackSentence(words);
+    const choices = schoolFallbackSentences(words);
+    for (let i = 0; i < choices.length; i++)
+    {
+      const choice = choices[(turn + i) % choices.length];
+      if (!this.removedTexts.has(sentenceText(choice))) return choice;
+    }
+  }
+
   private ensureFallbackSentence(words = chooseSentenceWords(this.state.words, this.state.latestWord, this.options.random)): void
   {
     if (this.state.sentences.some((sentence) => sentence.origin === 'model')) return;
-    this.state.sentences = words.length === 2 ? [createFallbackSentence(words)] : [];
+    if (this.options.profile === 'school' && this.state.sentences.length) return;
+    const fallback = words.length === 2 ? this.fallbackFor(words, this.poetryTurn) : undefined;
+    this.state.sentences = fallback ? [fallback] : [];
   }
 
   private appendSentence(sentence: CloudSentence): void
@@ -222,14 +251,17 @@ export class WordCloud
     this.pairPool = this.pairPool.filter((pair) => this.pairKey(pair) !== this.lastPair);
     this.state.generating = true;
     this.publish(false);
+    const school = this.options.profile === 'school';
+    const turn = this.poetryTurn++;
+    const recent = school ? this.state.sentences.slice(-12) : [];
     let result: CloudSentence | null = null;
     try
     {
       const avoidSentences = [...this.state.sentences.map(sentenceText), ...this.removedTexts].filter((text) => words.every((word) => text.includes(word)));
-      const generated = await this.options.generate!([...words], controller.signal, { avoidSentences });
+      const generated = await this.options.generate!([...words], controller.signal, { avoidSentences, profile: this.options.profile, recent, turn });
       if (revision !== this.revision || controller.signal.aborted) return;
-      result = generated && validateModelSentence({ text: sentenceText(generated), words: sentenceWords(generated) }, words);
-      if (result && avoidSentences.includes(sentenceText(result))) result = null;
+      result = generated && validateModelSentence({ text: sentenceText(generated), words: sentenceWords(generated) }, words, this.options.profile);
+      if (result && (avoidSentences.includes(sentenceText(result)) || (school && repeatsRecentForm(result, recent)))) result = null;
     }
     catch { /* 실패해도 선택한 두 단어는 바꾸지 않고 함께 표현하는 기본 문장을 쓴다. */ }
     finally
@@ -237,7 +269,11 @@ export class WordCloud
       if (revision === this.revision)
       {
         if (result) this.appendSentence(result);
-        else if (!automatic || !this.state.sentences.length) this.appendSentence(createFallbackSentence(words));
+        else if (!automatic || !this.state.sentences.length || school)
+        {
+          const fallback = this.fallbackFor(words, turn);
+          if (fallback) this.appendSentence(fallback);
+        }
         this.controller = undefined;
         this.state.generating = false;
         this.lastFinishedAt = Date.now();
@@ -253,7 +289,7 @@ export class WordCloud
       try
       {
         fs.mkdirSync(path.dirname(this.options.file), { recursive: true });
-        fs.writeFileSync(`${this.options.file}.tmp`, JSON.stringify({ version: 2, sentenceTheme: EXHIBITION_THEME.id, ...this.state, generating: false }), { mode: 0o600 });
+        fs.writeFileSync(`${this.options.file}.tmp`, JSON.stringify({ version: 2, sentenceTheme: this.themeId, ...this.state, generating: false }), { mode: 0o600 });
         fs.renameSync(`${this.options.file}.tmp`, this.options.file);
       }
       catch (error) { this.state.storageAvailable = false; console.warn('단어 구름 기록 저장 실패:', String(error)); }

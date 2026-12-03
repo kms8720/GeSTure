@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { socket } from '../socket/socket';
+import { SESSION_KEY, loadToken, forgetToken } from '../socket/participantToken';
 import FingerSlider from '../components/FingerSlider';
 import {
   FINGER_LABELS,
@@ -13,49 +14,10 @@ import {
 type ControllerProps = {
   handState: HandState;
   serverOnline: boolean;
+  resetSerial: number;
 };
 
-const SESSION_KEY = 'gesture-jeju-participant';
-
-function createToken(): string
-{
-  return crypto.randomUUID?.() ?? `${Date.now()}-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
-}
-
-function loadToken(previewKey?: string): string
-{
-  try
-  {
-    const storage = previewKey ? sessionStorage : localStorage;
-    const key = previewKey ?? SESSION_KEY;
-    const stored = storage.getItem(key);
-    if (stored && /^[A-Za-z0-9_-]{16,128}$/.test(stored))
-    {
-      return stored;
-    }
-    const created = createToken();
-    storage.setItem(key, created);
-    return created;
-  }
-  catch
-  {
-    return createToken();
-  }
-}
-
-function forgetToken(previewKey?: string): void
-{
-  try
-  {
-    (previewKey ? sessionStorage : localStorage).removeItem(previewKey ?? SESSION_KEY);
-  }
-  catch
-  {
-    // 사생활 보호 모드처럼 storage가 막혀도 현재 참여 종료는 계속한다.
-  }
-}
-
-export default function Controller({ handState, serverOnline }: ControllerProps)
+export default function Controller({ handState, serverOnline, resetSerial }: ControllerProps)
 {
   const [searchParams] = useSearchParams();
   const { finger: pathFinger } = useParams();
@@ -212,7 +174,7 @@ export default function Controller({ handState, serverOnline }: ControllerProps)
         <h1 id="controller-finger-name" className="controller-name">{FINGER_LABELS[finger]}</h1>
         {preview && !panel && <p className="controller-instruction">천천히 움직이고, 잠시 머물러 보세요.</p>}
       </div>
-      <FingerSlider key={finger} value={value} onChange={send} />
+      <FingerSlider key={`${finger}-${resetSerial}`} value={value} onChange={send} />
       {preview && <div className="controller-bottom">
         {!panel && <div className="controller-quick">
           <button type="button" onClick={() => send(0)}>완전히 접기</button>

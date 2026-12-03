@@ -26,12 +26,16 @@ import {
 } from './participantSessions.js';
 import { JamoSlot, WordCorrection, correctWord, matchVocabulary, warmUpOllama } from './wordCorrection.js';
 import { operatorAuth } from './operatorAuth.js';
+import { prepareSchoolArchive } from './schoolArchive.js';
+import { RestrictedPoseHold } from './restrictedPose.js';
 import { getLanAddresses, networkInfo, validatePublicOrigin, validateConnectionMode, validateJoinEntryUrl } from './network.js';
 import { WordCloud, generateCloudSentence } from './wordCloud.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const profile = process.env.EXHIBITION_PROFILE ?? 'jeju';
+if (profile !== 'jeju' && profile !== 'school') throw new Error('지원하지 않는 전시 프로필: ' + profile);
 const PORT = Number(process.env.PORT ?? 3002);
 const SLOTS_PER_WORD = Number(process.env.SLOTS_PER_WORD ?? 6);
 const POSE_HOLD_MS = Number(process.env.POSE_HOLD_MS ?? 400);
@@ -63,6 +67,7 @@ type RecognitionState = {
 
 const handState: HandState = createInitialHandState();
 const stabilizer = new PoseStabilizer(POSE_HOLD_MS);
+const restrictedHold = profile === 'school' ? new RestrictedPoseHold() : null;
 
 const recognitionState: RecognitionState = {
   current: recognizePose(handState),
@@ -105,10 +110,13 @@ function isParticipantToken(value: unknown): value is string
 const app = express();
 const httpServer = createServer(app);
 const io = new Server(httpServer, { cors: { origin: '*', methods: ['GET', 'POST'] } });
-const wordCloudFile = path.resolve(process.env.WORD_CLOUD_FILE || path.resolve(__dirname, '../data/word-cloud.json'));
+const wordCloudFile = profile === 'school'
+  ? path.resolve(process.env.SCHOOL_WORD_CLOUD_FILE || path.join(__dirname, '../data/exhibitions/gist-resonance-2026/word-cloud.json'))
+  : path.resolve(process.env.WORD_CLOUD_FILE || path.join(__dirname, '../data/word-cloud.json'));
+if (profile === 'school') prepareSchoolArchive(wordCloudFile);
 const generatedWordsFile = wordCloudFile.replace(/\.json$/i, '') + '-words.txt';
 const wordCloud = new WordCloud({
-  file: wordCloudFile,
+  file: wordCloudFile, profile,
   generate: generateCloudSentence,
   onChange: (state) => io.emit('word-cloud:state', state)
 });
@@ -124,7 +132,7 @@ app.post('/operator/session', (_request, response) => response.json({ ok: true }
 
 app.get('/health', (_request, response) =>
 {
-  response.json({ ok: true, port: PORT, poseClasses: POSE_CLASSES.length });
+  response.json({ ok: true, port: PORT, profile, poseClasses: POSE_CLASSES.length });
 });
 
 app.get('/network-info', (request, response) =>
@@ -163,10 +171,7 @@ app.post('/hand-state', (request, response) =>
     }
     updates[finger] = value;
   }
-  FINGERS.forEach((finger) =>
-  {
-    if (updates[finger] !== undefined) updateFinger(finger, updates[finger]!);
-  });
+  if (Object.keys(updates).length) updateHand(updates);
   response.json({ ok: true, handState, recognitionState });
 });
 
@@ -401,7 +406,7 @@ io.on('connection', (socket) =>
     }
 
     const value = clampFingerValue(payload?.value);
-    if (value !== null) updateFinger(finger, value);
+    if (value !== null) updateHand({ [finger]: value });
   });
 
   socket.on('participant:leave', () =>
@@ -448,13 +453,14 @@ function suspendRecording(): void
   stabilizer.reset();
 }
 
-function updateFinger(finger: Finger, value: number): void
+function updateHand(updates: Partial<HandState>): void
 {
   // 서버에 의한 자리 반환과 단어 완성은 입력이 아니다. 다음 관객의 실제 조작으로 재개한다.
-  // 현재 손잡이 위치를 다시 조작해도 명시적 입력이다. 값 비교 전에 기록을 재개한다.
+  // 현재 손잡이 위치를 다시 조작해도 명시적 입력이다.
   if (!recognitionState.correcting) recordingEnabled = true;
-  if (handState[finger] === value) return;
-  handState[finger] = value;
+  Object.assign(handState, updates);
+  restrictedHold?.observe(handState, performance.now());
+  if (restrictedHold?.active) stabilizer.reset();
 }
 
 function applyParticipantRelease(result: ReleaseResult): void
@@ -497,6 +503,15 @@ function broadcast(): void
  */
 function advance(): void
 {
+  const now = performance.now();
+  if (restrictedHold?.expired(now))
+  {
+    Object.assign(handState, createInitialHandState());
+    restrictedHold.observe(handState, now);
+    suspendRecording();
+    recognitionState.note = '손을 다시 폈습니다. 다음 손 모양을 만들어 주세요.';
+    io.emit('hand:reset');
+  }
   const recognition = recognizePose(handState);
   recognitionState.current = recognition;
 
@@ -507,6 +522,12 @@ function advance(): void
     return;
   }
 
+  if (restrictedHold?.active)
+  {
+    recognitionState.note = '다른 손 모양을 만들어 주세요.';
+    broadcast();
+    return;
+  }
   if (!recordingEnabled)
   {
     broadcast();
@@ -638,7 +659,7 @@ function resetRecognition(): void
 const recognitionTimer = setInterval(advance, 100);
 recognitionTimer.unref();
 
-const distPath = path.resolve(__dirname, '../dist');
+const distPath = path.resolve(__dirname, profile === 'school' ? '../dist-school' : '../dist');
 
 if (fs.existsSync(distPath))
 {
@@ -652,12 +673,18 @@ if (fs.existsSync(distPath))
 httpServer.listen(PORT, '0.0.0.0', () =>
 {
   const addresses = getLanAddresses();
-  console.log(`제주 전시 서버: http://0.0.0.0:${PORT}`);
+  console.log(`${profile === 'school' ? '학교' : '제주'} 전시 서버: http://0.0.0.0:${PORT}`);
   console.log(`생성 단어 기록: ${generatedWordsFile}`);
   console.log(`포즈 클래스 ${POSE_CLASSES.length}개, 슬롯 ${SLOTS_PER_WORD}개마다 단어 생성`);
   if (!process.env.OPERATOR_TOKEN) console.warn('OPERATOR_TOKEN 미설정: 운영자 변경 기능은 잠겨 있습니다. npm run setup을 실행해 주세요.');
   addresses.forEach((address) =>
   {
+    if (profile === 'school')
+    {
+      console.log(`  아이패드 조종기   http://${address}:${PORT}/controllers`);
+      console.log(`  빔프로젝터       http://localhost:${PORT}/projector`);
+      return;
+    }
     console.log(`  손 화면 (세로)  http://${address}:${PORT}/display/hand`);
     console.log(`  단어 화면       http://${address}:${PORT}/display/word`);
     console.log(`  관객 QR 주소     http://${address}:${PORT}/join`);

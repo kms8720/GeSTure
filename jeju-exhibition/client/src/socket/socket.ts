@@ -12,7 +12,13 @@ function getSocketUrl(): string
   return window.location.origin;
 }
 
-export const socket = io(getSocketUrl(), {
-  autoConnect: false,
-  transports: ['websocket', 'polling']
-});
+export function createSocket()
+{
+  return io(getSocketUrl(), {
+    autoConnect: false,
+    forceNew: true,
+    transports: ['websocket', 'polling']
+  });
+}
+
+export const socket = createSocket();

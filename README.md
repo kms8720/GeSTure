@@ -2,6 +2,8 @@
 
 각자의 휴대폰으로 화면 속 손가락 하나를 조종하고, 함께 만든 손 모양에서 단어와 문장을 만드는 제주 참여형 전시 프로젝트다.
 
+**2026 GIST 학교 전시** · 〈Resonance〉 2차 전시의 〈GeSTure: 낯선 공존〉은 아이패드 한 대로 입력하고 빔 한 대로 손과 단어를 함께 투사한다. Mac mini에서 [학교 전시 시작.command](학교%20전시%20시작.command)를 열면 된다. [학교 전시 운영 안내](jeju-exhibition/docs/gist-resonance-2026.md)
+
 **전시 기록:** [2026 제주 열린감각 TECH 영역 — 전시 개요와 최종 단어](jeju-exhibition/docs/jeju-open-senses-2026.md)
 
 ## 시작하기

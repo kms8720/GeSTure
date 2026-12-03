@@ -271,7 +271,7 @@
 .wc-title-core.is-speaking { opacity: 0.18; filter: none; }
 .wc-title-core.is-speaking .wc-title-line { width: 100px; }
 .wc-floating-word, .wc-sentence, .wc-floating-word.is-featured { font-family: var(--serif); font-weight: 700; letter-spacing: 0.015em; line-height: 1.65; text-shadow: none; color: var(--wc-cream); }
-.wc-floating-word { color: #d6cebe; }
+.wc-floating-word { color: var(--wc-word); }
 .wc-floating-word:nth-child(3n), .wc-floating-word.is-newest { color: var(--wc-mint); }
 .wc-floating-word:nth-child(4n) { color: var(--ink-dim); }
 .wc-floating-word.is-featured { color: var(--wc-cream) !important; }
