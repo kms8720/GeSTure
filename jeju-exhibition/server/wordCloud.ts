@@ -9,6 +9,7 @@ export { generateCloudSentence } from './sentenceComposition.js';
 
 const MAX_WORDS = 50;
 const MAX_SENTENCES = 80;
+const RECENT_SCHOOL_LINES = 12;
 
 type Options = {
   file: string;
@@ -83,6 +84,7 @@ export class WordCloud
       }
       else
       {
+        let filteredSchoolLines = false;
         for (const entry of saved.sentences)
         {
           if (!Array.isArray(entry?.parts) || !entry.parts.every((piece: unknown) => piece && typeof (piece as { text?: unknown }).text === 'string' && typeof (piece as { source?: unknown }).source === 'string')) continue;
@@ -95,12 +97,24 @@ export class WordCloud
               ? schoolFallbackSentences(sources).find((line) => sentenceText(line) === sentenceText(entry)) ?? null
               : createFallbackSentence(sources);
             // 기본 문장은 명시적인 단어 위치로 복원한다. '장면'처럼 본문에도 있는 입력을 중복 노드로 읽지 않는다.
-            if (!rebuilt || sentenceText(rebuilt) !== sentenceText(entry)) continue;
+            if (rebuilt && sentenceText(rebuilt) !== sentenceText(entry)) rebuilt = null;
           }
           else if (entry.origin === 'model') rebuilt = validateModelSentence({ text: sentenceText(entry), words: sentenceWords(entry) }, words, this.options.profile);
           else continue;
+          if (this.options.profile === 'school' && (!rebuilt || (saved.schoolDictionVersion !== 1 &&
+              repeatsRecentForm(rebuilt, sentences.slice(-RECENT_SCHOOL_LINES)))))
+          {
+            filteredSchoolLines = true;
+            continue;
+          }
           if (!rebuilt) continue;
           if (!sentences.some((sentence) => sentence.id === rebuilt.id)) sentences.push(rebuilt);
+        }
+        if (filteredSchoolLines)
+        {
+          const backup = `${options.file}.before-school-diction`;
+          try { fs.copyFileSync(options.file, backup, fs.constants.COPYFILE_EXCL); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
         }
       }
       if (saved.version === 2 && saved.sentenceTheme === this.themeId) this.state.sentences = sentences.slice(-MAX_SENTENCES);
@@ -218,10 +232,11 @@ export class WordCloud
   {
     if (this.options.profile !== 'school') return createFallbackSentence(words);
     const choices = schoolFallbackSentences(words);
+    const recent = this.state.sentences.slice(-RECENT_SCHOOL_LINES);
     for (let i = 0; i < choices.length; i++)
     {
       const choice = choices[(turn + i) % choices.length];
-      if (!this.removedTexts.has(sentenceText(choice))) return choice;
+      if (!this.removedTexts.has(sentenceText(choice)) && !repeatsRecentForm(choice, recent)) return choice;
     }
   }
 
@@ -236,7 +251,8 @@ export class WordCloud
   private appendSentence(sentence: CloudSentence): void
   {
     // 새 결과를 마지막으로 옮겨 같은 문장이 다시 나와도 이번 입력의 결과를 먼저 보여 준다.
-    this.state.sentences = this.state.sentences.filter((entry) => entry.origin === 'model' && entry.id !== sentence.id);
+    this.state.sentences = this.state.sentences.filter((entry) =>
+      entry.id !== sentence.id && (this.options.profile === 'school' || entry.origin === 'model'));
     this.state.sentences.push(sentence);
     this.state.sentences = this.state.sentences.slice(-MAX_SENTENCES);
     this.state.sentenceRevision++;
@@ -253,7 +269,7 @@ export class WordCloud
     this.publish(false);
     const school = this.options.profile === 'school';
     const turn = this.poetryTurn++;
-    const recent = school ? this.state.sentences.slice(-12) : [];
+    const recent = school ? this.state.sentences.slice(-RECENT_SCHOOL_LINES) : [];
     let result: CloudSentence | null = null;
     try
     {
@@ -289,7 +305,8 @@ export class WordCloud
       try
       {
         fs.mkdirSync(path.dirname(this.options.file), { recursive: true });
-        fs.writeFileSync(`${this.options.file}.tmp`, JSON.stringify({ version: 2, sentenceTheme: this.themeId, ...this.state, generating: false }), { mode: 0o600 });
+        fs.writeFileSync(`${this.options.file}.tmp`, JSON.stringify({ version: 2, sentenceTheme: this.themeId,
+          schoolDictionVersion: this.options.profile === 'school' ? 1 : undefined, ...this.state, generating: false }), { mode: 0o600 });
         fs.renameSync(`${this.options.file}.tmp`, this.options.file);
       }
       catch (error) { this.state.storageAvailable = false; console.warn('단어 구름 기록 저장 실패:', String(error)); }
