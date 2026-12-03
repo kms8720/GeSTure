@@ -61,9 +61,12 @@ export default function TabletControllers({ serverOnline, latestWord, recognitio
   return (
     <main className="tablet-controllers">
       <header className="tablet-controllers__header">
-        <div>
-          <h1>손 조종기</h1>
-          <p>위로 밀면 펴지고 아래로 밀면 접힙니다. 손 모양을 만들고 잠시 멈춰 보세요.</p>
+        <div className="tablet-controllers__brand">
+          <span className="exhibition-mark tablet-controllers__mark">GeSTure<span className="exhibition-mark__dot">.</span></span>
+          <div>
+            <h1>손 조종기</h1>
+            <p>드래그해서 손가락을 움직여 보세요.</p>
+          </div>
         </div>
         <div className="tablet-controllers__word" aria-live="polite">
           <span>최근 단어</span><strong>{latestWord || '—'}</strong>
