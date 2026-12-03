@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createHash } from 'node:crypto';
 import { CloudSentence, SentencePart, sentenceText } from '../shared/wordCloud.js';
 import { EXHIBITION_THEME, ExhibitionProfile, SCHOOL_THEME } from '../shared/exhibitionTheme.js';
-import { repeatsRecentForm, schoolFallbackParts, schoolWritingDirection } from './schoolPoetry.js';
+import { repeatsRecentForm, schoolPrewrittenLines, schoolWritingDirection } from './schoolPoetry.js';
 import { particle } from './hangul.js';
 import { hasMalformedConjugation } from './koreanPoeticDiction.js';
 import { hasBlockedWords } from './wordCorrection.js';
@@ -17,8 +17,12 @@ function sentence(parts: SentencePart[], origin: CloudSentence['origin']): Cloud
 
 export function schoolFallbackSentences(words: string[]): CloudSentence[]
 {
-  return schoolFallbackParts(words).map((parts) => sentence(parts, 'template'))
-    .filter((line) => !hasMalformedConjugation(sentenceText(line)));
+  // 미리 쓴 문장도 모델 문장과 같은 검사로 단어 위치를 찾는다. 시작 단어 쌍이 아니면 빈 목록이다.
+  return schoolPrewrittenLines(words).flatMap((text) =>
+  {
+    const line = validateModelSentence({ text, words }, words, 'school');
+    return line ? [{ ...line, origin: 'template' as const }] : [];
+  });
 }
 
 /** 제주 전시의 기본 연결 문장. */
@@ -37,7 +41,8 @@ export function validateModelSentence(value: unknown, knownWords: string[], prof
   const candidate = value as { text?: unknown; words?: unknown } | null;
   if (!candidate || typeof candidate.text !== 'string' || !Array.isArray(candidate.words)) return null;
   const text = candidate.text.normalize('NFC').trim().replace(/\s+/g, ' ');
-  const ending = profile === 'school' ? /[가-힣][.?!]$/u : /다\.$/u;
+  // 학교 전시도 평서문만 쓴다. 물음형은 장면 묘사 끝에 억지로 붙어 어색했다.
+  const ending = profile === 'school' ? /[가-힣][.!]$/u : /다\.$/u;
   if (text.length < 12 || text.length > 70 || !/^[가-힣 ,.?!'‘’“”·…-]+$/u.test(text) ||
       !ending.test(text) || (text.match(/[.?!]/g)?.length ?? 0) !== 1 || hasBlockedWords(text)) return null;
   if (profile === 'school' && hasMalformedConjugation(text)) return null;

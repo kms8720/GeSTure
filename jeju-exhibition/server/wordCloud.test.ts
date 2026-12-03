@@ -429,27 +429,28 @@ test('school restore preserves the five opening words, the first visitor word an
   finally { cleanup(); }
 });
 
-test('six consecutive school model failures rotate six lines for the same pair and restore anchor positions', async () =>
+test('school model failures rotate the five prewritten lines for a start pair and restore anchor positions', async () =>
 {
   const { cloud, file, cleanup } = fixture({ profile: 'school', random: () => 0, generate: async () => null });
   try
   {
-    cloud.addWord('손'); cloud.addWord('종이');
-    const seen = new Set<string>();
-    for (let i = 0; i < 6; i++)
+    cloud.addWord('손'); cloud.addWord('숨');
+    for (let i = 0; i < 5; i++)
     {
       await cloud.regenerate(true);
       const line = cloud.snapshot().sentences.slice(-1)[0];
-      assert.deepEqual(sentenceWords(line), ['손', '종이']);
+      assert.deepEqual([...sentenceWords(line)].sort(), ['손', '숨']);
       assert.equal(line.origin, 'template');
-      seen.add(sentenceText(line));
       assert.deepEqual(new WordCloud({ file, profile: 'school' }).snapshot(), cloud.snapshot());
     }
-    assert.equal(seen.size, 6);
+    assert.equal(new Set(cloud.snapshot().sentences.map(sentenceText)).size, 5);
+    // 다섯 줄이 모두 최근 창에 있으면 같은 줄을 되풀이하지 않고 직전 시구를 그대로 둔다.
+    const before = cloud.snapshot();
+    await cloud.regenerate(true);
+    assert.deepEqual(cloud.snapshot().sentences, before.sentences);
   }
   finally { cleanup(); }
 });
-
 test('school screens older display lines while preserving the original archive and the visitor words', () =>
 {
   const { file, cleanup } = fixture();
@@ -481,26 +482,21 @@ test('school screens older display lines while preserving the original archive a
   finally { cleanup(); }
 });
 
-test('successive school fallback lines respect the same twelve-line window after restarting', async () =>
+test('a failed school pair with a visitor word keeps the previous line instead of a template', async () =>
 {
   const { file, cleanup } = fixture();
   const options = { file, profile: 'school' as const, random: () => 0, generate: async () => null };
   try
   {
     let cloud = new WordCloud(options);
-    cloud.addWord('파도'); cloud.addWord('숨');
-    for (let i = 0; i < 28; i++)
-    {
-      if (i === 14) cloud = new WordCloud(options);
-      const prior = cloud.snapshot();
-      await cloud.regenerate(true);
-      const next = cloud.snapshot();
-      assert.equal(next.sentenceRevision, prior.sentenceRevision + 1);
-      const line = next.sentences[next.sentences.length - 1];
-      assert.deepEqual(sentenceWords(line), ['파도', '숨']);
-      assert.equal(line.origin, 'template');
-      assert.equal(repeatsRecentForm(line, prior.sentences.slice(-12)), false);
-    }
+    cloud.addWord('손'); cloud.addWord('숨');
+    await cloud.regenerate(true);
+    cloud.addWord('파도');
+    const prior = cloud.snapshot();
+    await cloud.regenerate(true);
+    assert.deepEqual(cloud.snapshot().sentences, prior.sentences);
+    cloud = new WordCloud(options);
+    assert.deepEqual(cloud.snapshot().sentences, prior.sentences);
   }
   finally { cleanup(); }
 });
