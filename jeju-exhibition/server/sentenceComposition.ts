@@ -158,24 +158,38 @@ function writerSchema(count: number)
   } }, required: ['candidates'], additionalProperties: false };
 }
 
+// 학교 시구는 개연성을 우선한다. 예시는 필수 단어가 들어 있지 않은 것만 보여 준다.
+const PLAUSIBLE_SCENE = `두 단어가 실제로 가진 성질(모양, 무게, 온도, 움직임, 빛, 소리)을 먼저 떠올리고, 그 성질대로 두 단어가 실제로 만나는 장면 하나를 쓴다.
+필수 단어 말고 다른 큰 사물이나 사건을 끌어들이지 않는다. 사물이 사람처럼 생각하거나 말하지 않게 한다. 크기와 인과를 억지로 비틀지 않는다. 처음 읽는 사람도 장면을 바로 떠올릴 수 있게 쓴다.`;
+// 예시는 시작 단어와 겹치지 않는 사물로 쓴다. 예시의 단어가 다른 쌍의 문장에 끼어들지 않게 한다.
+const SCHOOL_EXAMPLES = [
+  '마당의 빨래가 햇볕 아래에서 천천히 마른다.',
+  '빗방울이 떨어질 때마다 웅덩이에 작은 동그라미가 퍼진다.',
+  '고양이가 난로 곁에 몸을 말고 눈을 가늘게 뜬다.',
+  '첫눈이 내린 운동장에 발자국이 한 줄로 이어진다.',
+  '주전자가 끓기 시작하자 부엌 유리에 김이 서린다.'
+];
+
 async function generateSchoolSentence(words: string[], signal: AbortSignal, options: SentenceOptions): Promise<CloudSentence | null>
 {
   const recent = options.recent ?? [];
   const avoid = options.avoidSentences ?? [];
-  const prompt = `학교 전시 ${SCHOOL_THEME.name}의 화면에 나타날 새로운 한국어 시 한 줄을 두 가지로 써라.
+  const examples = SCHOOL_EXAMPLES.filter((line) => !words.some((word) => line.includes(word))).slice(0, 3);
+  const prompt = `학교 전시 ${SCHOOL_THEME.name}의 화면에 나타날 한국어 문장 한 줄을 두 가지로 써라.
 필수 단어 ${JSON.stringify(words)}. 각 줄에 두 단어 모두 원형 그대로 한 번씩. 각 줄은 한 문장이다.
-이번 시선: ${schoolWritingDirection(options.turn ?? 0)}
-두 후보의 배경과 동작을 서로 다르게 정한다. 한 줄마다 두 단어가 만나는 구체적인 장면 하나를 쓴다.
-시선에 쓰인 지시를 설명하지 말고 눈앞에서 일어난 일만 그린다. 군더더기 수식어를 덜어낸다.
-한국어로 소리 내어 읽었을 때 자연스러운 동사와 어미를 쓴다. 동사의 활용, 조사, 주어와 서술어의 호응을 확인한다.
-남의 시구를 인용하지 않는다. JSON candidates에 새로 쓴 문장 문자열 두 개만 넣는다.`;
+${PLAUSIBLE_SCENE}
+형식: ${schoolWritingDirection(options.turn ?? 0)}
+두 후보는 장소와 동작을 서로 다르게 정한다. 군더더기 수식어를 덜어낸다.
+결이 비슷한 예시(다른 단어로 쓴 것이니 옮기지 않는다): ${JSON.stringify(examples)}
+동사의 활용, 조사, 주어와 서술어의 호응을 확인한다. 남의 시구를 인용하지 않는다. JSON candidates에 새로 쓴 문장 문자열 두 개만 넣는다.`;
   const eligible = (response: unknown) => parseSentenceCandidates(response, words, 'school')
     .filter((candidate) => !avoid.includes(sentenceText(candidate)) && !repeatsRecentForm(candidate, recent));
   let candidates = eligible(await requestModel(prompt, signal, 160, 0.85, writerSchema(2)));
   if (!candidates.length)
   {
     const retry = `필수 단어 ${JSON.stringify(words)}를 각각 딱 한 번 써서, 새로운 한국어 시 한 문장을 20~32자로 완성한다.
-이번 시선: ${schoolWritingDirection(options.turn ?? 0)}
+${PLAUSIBLE_SCENE}
+형식: ${schoolWritingDirection(options.turn ?? 0)}
 앞 시도와 다른 장소와 동작을 고른다. 한 장면만 쓰고 마침표나 물음표는 맨 끝에 하나만 둔다.
 활용과 조사를 점검한 뒤 JSON candidates에 한 줄만 담는다.`;
     candidates = eligible(await requestModel(retry, signal, 85, 0.75, writerSchema(1)));
@@ -183,7 +197,7 @@ async function generateSchoolSentence(words: string[], signal: AbortSignal, opti
   }
   const review = await requestModel(`한국어 시 편집자다. 필수 단어 ${JSON.stringify(words)}. 후보 ${JSON.stringify(candidates.map(sentenceText))}.
 각 후보의 동사·형용사 활용과 조사, 주어와 서술어가 어울리는지 먼저 교정자의 눈으로 확인한다. 잘못된 활용이 있는 후보는 탈락시킨다.
-남은 후보에서 두 단어가 구체적인 장면으로 이어지고 소리 내어 읽을 때 자연스러운 시 한 줄을 고른다. 시적 생략과 비유는 허용한다.
+남은 후보에서 실제로 일어날 수 있고 처음 읽는 사람도 바로 떠올릴 수 있는 장면을 고른다. 두 단어의 실제 성질과 맞지 않는 동작, 억지 비유, 사물의 의인화, 근거 없는 인과가 있는 후보는 탈락시킨다.
 grammarOK는 선택한 후보의 활용·조사가 올바른 경우에만 true다.
 best에 후보 번호(첫째 0, 둘째 1), image에 장면을 가장 잘 보여 주는 구절을 원문 그대로 넣는다. 적합한 후보가 없으면 best=-1, image=""이다.`,
     signal, 95, 0, { type: 'object', properties: {
