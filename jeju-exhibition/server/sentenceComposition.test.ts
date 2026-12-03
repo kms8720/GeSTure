@@ -225,12 +225,13 @@ test('school rejects a repeated image frame across different word pairs before t
   assert.equal(retry.format.properties.candidates.maxItems, 1);
 });
 
-test('school allows poetic questions without weakening the Jeju declarative validator', () =>
+test('school accepts only declarative lines and rejects questions', () =>
 {
-  const text = '불이 꺼진 창에 달 하나와 바다 하나를 그려 놓은 이는 누구일까?';
-  assert.equal(parseSentenceCandidates({ candidates: [text] }, ['달', '바다'], 'school').length, 1);
-  assert.equal(parseSentenceCandidates({ candidates: [text] }, ['달', '바다']).length, 0);
-  assert.equal(parseSentenceCandidates({ candidates: [text + ' 또 누구일까?'] }, ['달', '바다'], 'school').length, 0);
+  const question = '불이 꺼진 창에 달 하나와 바다 하나를 그려 놓은 이는 누구일까?';
+  const statement = '불이 꺼진 창에 달 하나와 바다 하나가 나란히 비친다.';
+  assert.equal(parseSentenceCandidates({ candidates: [question] }, ['달', '바다'], 'school').length, 0);
+  assert.equal(parseSentenceCandidates({ candidates: [statement] }, ['달', '바다'], 'school').length, 1);
+  assert.equal(parseSentenceCandidates({ candidates: [question] }, ['달', '바다']).length, 0);
 });
 
 test('school accepts a poetic image from the reviewed candidate without requiring a two-person scene', async () =>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { repeatsRecentForm } from './schoolPoetry.js';
+import { schoolStartingWords } from './schoolArchive.js';
 import { schoolFallbackSentences, validateModelSentence } from './sentenceComposition.js';
 
 function line(text: string, words: string[])
@@ -10,12 +11,12 @@ function line(text: string, words: string[])
   return result;
 }
 
-test('a required word with a malformed ending cannot reappear in a school fallback', () =>
+test('only start-word pairs have prewritten fallbacks; other pairs have none', () =>
 {
   assert.deepEqual(schoolFallbackSentences(['파도', '쏘는다']), []);
-  assert.ok(schoolFallbackSentences(['파도', '숨']).length > 12);
+  assert.deepEqual(schoolFallbackSentences(['파도', '숨']), []);
+  assert.equal(schoolFallbackSentences(['숨', '손']).length, 5);
 });
-
 test('school catches a short shared image in otherwise unrelated lines despite a change of particle', () =>
 {
   const previous = line('우산을 털다가 흐르는 빛을 두 손으로 받았다.', ['우산', '손']);
@@ -65,16 +66,13 @@ test('a determiner and noun may recur once but not in three different lines', ()
   assert.equal(repeatsRecentForm(three, [one, two]), false);
 });
 
-test('a school fallback pair has enough distinct frames for a twelve-line recent window', () =>
+test('every start-word pair has five prewritten lines that pass the checks and do not repeat each other', () =>
 {
-  for (const words of [['파도', '숨'], ['손', '종이']])
+  for (const [i, a] of schoolStartingWords.entries()) for (const b of schoolStartingWords.slice(i + 1))
   {
-    const choices = schoolFallbackSentences(words);
-    assert.ok(choices.length > 12);
-    // Include the boundary between successive rounds for a long-running offline display.
-    const twice = [...choices, ...choices];
-    for (let i = 0; i < twice.length; i++)
-      assert.equal(repeatsRecentForm(twice[i], twice.slice(Math.max(0, i - 12), i)), false,
-        twice[i].parts.map(part => part.text).join(''));
+    const choices = schoolFallbackSentences([a, b]);
+    assert.equal(choices.length, 5, `${a}+${b}`);
+    for (const choice of choices)
+      assert.equal(repeatsRecentForm(choice, choices.filter((other) => other !== choice)), false, choice.parts.map(part => part.text).join(''));
   }
 });
