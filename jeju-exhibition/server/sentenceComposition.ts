@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk';
 import { createHash } from 'node:crypto';
 import { CloudSentence, SentencePart, sentenceText } from '../shared/wordCloud.js';
 import { EXHIBITION_THEME, ExhibitionProfile, SCHOOL_THEME } from '../shared/exhibitionTheme.js';
@@ -96,8 +97,40 @@ export function selectReviewedSentence(value: unknown, candidates: CloudSentence
   return candidate;
 }
 
+/** SENTENCE_PROVIDER=claude이면 문장 작성·검토만 Claude로 보낸다. 단어 교정은 계속 로컬 Ollama다. */
+export const usesClaudeSentences = () => process.env.SENTENCE_PROVIDER === 'claude' && Boolean(process.env.ANTHROPIC_API_KEY);
+let claude: Anthropic | undefined;
+
+// Claude 구조화 출력은 길이·개수 제약을 받지 않는다. 그 검사는 parseSentenceCandidates가 다시 한다.
+const claudeSchema = (format: Record<string, unknown>) => JSON.parse(JSON.stringify(format, (key, value) =>
+  ['maxLength', 'minLength', 'minItems', 'maxItems'].includes(key) ? undefined : value));
+
+async function requestClaude(prompt: string, signal: AbortSignal, format: Record<string, unknown>): Promise<unknown>
+{
+  claude ??= new Anthropic();
+  // temperature는 Claude 최신 모델이 받지 않아 뺐다. 문장 다양성은 프롬프트의 시선 순환이 맡는다.
+  const response = await claude.messages.create({
+    model: process.env.SENTENCE_MODEL ?? 'claude-haiku-5-5', max_tokens: 4000,
+    messages: [{ role: 'user', content: prompt }],
+    output_config: { format: { type: 'json_schema', schema: claudeSchema(format) } }
+  }, { signal });
+  if (response.stop_reason !== 'end_turn') throw new Error(`문장 모델 응답 중단 (${response.stop_reason})`);
+  const text = response.content.find((block) => block.type === 'text')?.text;
+  return JSON.parse(text ?? 'null');
+}
+
 async function requestModel(prompt: string, signal: AbortSignal, numPredict: number, temperature: number, format: Record<string, unknown>): Promise<unknown>
 {
+  if (usesClaudeSentences())
+  {
+    try { return await requestClaude(prompt, signal, format); }
+    catch (error)
+    {
+      if (signal.aborted) throw error;
+      // 인터넷 단절·API 오류는 남은 시간 안에서 로컬 모델로 이어 쓴다.
+      console.warn(`Claude 문장 요청 실패, 로컬 모델로 전환: ${String(error).slice(0, 160)}`);
+    }
+  }
   const response = await fetch(`${(process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434').replace(/\/$/, '')}/api/chat`, {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

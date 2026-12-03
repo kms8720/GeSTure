@@ -30,6 +30,7 @@ import { prepareSchoolArchive } from './schoolArchive.js';
 import { RestrictedPoseHold } from './restrictedPose.js';
 import { getLanAddresses, networkInfo, validatePublicOrigin, validateConnectionMode, validateJoinEntryUrl } from './network.js';
 import { WordCloud, generateCloudSentence } from './wordCloud.js';
+import { usesClaudeSentences } from './sentenceComposition.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -587,7 +588,8 @@ async function runCorrection(slots: JamoSlot[]): Promise<void>
   const startedGeneration = generation;
   const controller = new AbortController();
   activeCorrection = controller;
-  wordCloud.cancelGeneration();
+  // 로컬 모델은 교정과 문장이 같은 Ollama를 써서 문장을 멈춘다. Claude 문장은 교정과 겹쳐도 이어 간다.
+  if (!usesClaudeSentences()) wordCloud.cancelGeneration();
   suspendRecording();
 
   recognitionState.correcting = true;
@@ -693,6 +695,8 @@ httpServer.listen(PORT, '0.0.0.0', () =>
   });
 
   // 예열하지 않으면 첫 관객의 단어가 거의 확실히 단어장 대체 경로로 떨어진다
+  if (process.env.SENTENCE_PROVIDER === 'claude')
+    console.log(usesClaudeSentences() ? `문장 모델: Claude ${process.env.SENTENCE_MODEL ?? 'claude-haiku-5-5'} (실패 시 로컬 모델)` : '문장 모델: ANTHROPIC_API_KEY가 없어 로컬 모델을 씁니다.');
   console.log('Ollama 예열 중...');
   void warmUpOllama().then((result) =>
   {
