@@ -18,6 +18,8 @@ let malformed = false;
 let stallBody = false;
 let expireOnReview: (() => void) | undefined;
 let wrongPair = false;
+let writerCandidates: string[] | undefined;
+let rewriteCandidate: string | undefined;
 let reviewOverrides: Record<string, unknown> = {};
 const mock = createServer((request, response) =>
 {
@@ -25,18 +27,22 @@ const mock = createServer((request, response) =>
   request.on('data', (chunk) => { body += chunk; });
   request.on('end', () =>
   {
-    calls.push(JSON.parse(body));
+    const call = JSON.parse(body);
+    calls.push(call);
     response.writeHead(200, { 'Content-Type': 'application/json' });
     if (stallBody) { response.flushHeaders(); return; }
     if (expireOnReview && calls.length === 2) { response.flushHeaders(); expireOnReview(); return; }
-    const content = calls.length === 1 ? { candidates: wrongPair ? ['서로의 대답을 듣고 나니 마음에 평화가 찾아왔다.'] : [first, second] } : { ...acceptedReview, best: rejectReview ? -1 : 1, coherent: !rejectReview, ...reviewOverrides };
+    let content: unknown;
+    if (call.format.properties.candidates?.maxItems === 1) content = { candidates: rewriteCandidate ? [rewriteCandidate] : [] };
+    else if (call.format.properties.candidates) content = { candidates: writerCandidates ?? (wrongPair ? ['서로의 대답을 듣고 나니 마음에 평화가 찾아왔다.'] : [first, second]) };
+    else content = { ...acceptedReview, best: rejectReview ? -1 : 1, coherent: !rejectReview, ...reviewOverrides };
     const output = JSON.stringify({ message: { content: malformed ? '{invalid' : JSON.stringify(content) } });
     response.end(output);
   });
 });
 await new Promise<void>((resolve) => mock.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${(mock.address() as { port: number }).port}`;
-beforeEach(() => { process.env.OLLAMA_URL = origin; calls = []; rejectReview = false; malformed = false; stallBody = false; expireOnReview = undefined; wrongPair = false; reviewOverrides = {}; });
+beforeEach(() => { process.env.OLLAMA_URL = origin; calls = []; rejectReview = false; malformed = false; stallBody = false; expireOnReview = undefined; wrongPair = false; writerCandidates = undefined; rewriteCandidate = undefined; reviewOverrides = {}; });
 after(async () =>
 {
   if (originalOrigin === undefined) delete process.env.OLLAMA_URL;
@@ -214,7 +220,9 @@ test('school rejects a repeated image frame across different word pairs before t
   }, ['아침', '평화'])!);
   const result = await generateCloudSentence(known, new AbortController().signal, { profile: 'school', recent: old });
   assert.equal(result, null);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
+  const retry = calls[1] as { format: { properties: { candidates: { maxItems: number } } } };
+  assert.equal(retry.format.properties.candidates.maxItems, 1);
 });
 
 test('school allows poetic questions without weakening the Jeju declarative validator', () =>
@@ -227,9 +235,51 @@ test('school allows poetic questions without weakening the Jeju declarative vali
 
 test('school accepts a poetic image from the reviewed candidate without requiring a two-person scene', async () =>
 {
-  reviewOverrides = { best: 0, image: '각자의 몸짓으로 표현한' };
+  reviewOverrides = { best: 0, grammarOK: true, image: '각자의 몸짓으로 표현한' };
   const selected = await generateCloudSentence(known, new AbortController().signal, { profile: 'school', turn: 2 });
   assert.ok(selected);
   assert.equal(sentenceText(selected), first);
+  assert.equal(calls.length, 2);
+});
+
+test('the school reviewer can only select a surviving candidate for the original pair', async () =>
+{
+  const bad = '파도가 숨을 끊고, 바다 위로 흔들리는 빛을 쏘는다.';
+  const good = '파도가 잠시 멎자 물새 한 마리가 숨을 내쉰다.';
+  writerCandidates = [bad, good];
+  reviewOverrides = { best: 0, grammarOK: true, image: '물새 한 마리가' };
+  const selected = await generateCloudSentence(['파도', '숨'], new AbortController().signal, { profile: 'school' });
+  assert.ok(selected);
+  assert.equal(sentenceText(selected), good);
+  const review = calls[1] as { messages: { content: string }[] };
+  assert.ok(!review.messages[0].content.includes(bad));
+});
+
+test('school requires an explicit affirmative grammar verdict even for a correctly quoted image', async () =>
+{
+  for (const grammarOK of [false, undefined, 'true'])
+  {
+    calls = [];
+    reviewOverrides = { best: 0, grammarOK, image: '각자의 몸짓으로 표현한' };
+    assert.equal(await generateCloudSentence(known, new AbortController().signal, { profile: 'school' }), null);
+  }
+});
+
+test('school can recover both invalid drafts with one short rewrite subject to the same checks and deadline', async (t) =>
+{
+  const bad = '물속의 파도가 숨을 모아 저 달을 쏘는다.';
+  const good = '파도가 기울자 숨 한 줄기가 모래 틈을 지난다.';
+  writerCandidates = [bad, bad];
+  rewriteCandidate = good;
+  reviewOverrides = { best: 0, grammarOK: true, image: '모래 틈을 지난다' };
+  const timer = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal);
+  const selected = await generateCloudSentence(['파도', '숨'], new AbortController().signal, { profile: 'school' });
+  assert.ok(selected);
+  assert.equal(sentenceText(selected), good);
+  assert.equal(calls.length, 3);
+  assert.equal(timer.mock.callCount(), 1);
+  calls = [];
+  rewriteCandidate = bad;
+  assert.equal(await generateCloudSentence(['파도', '숨'], new AbortController().signal, { profile: 'school' }), null);
   assert.equal(calls.length, 2);
 });

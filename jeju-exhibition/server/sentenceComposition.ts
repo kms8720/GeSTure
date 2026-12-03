@@ -3,6 +3,7 @@ import { CloudSentence, SentencePart, sentenceText } from '../shared/wordCloud.j
 import { EXHIBITION_THEME, ExhibitionProfile, SCHOOL_THEME } from '../shared/exhibitionTheme.js';
 import { repeatsRecentForm, schoolFallbackParts, schoolWritingDirection } from './schoolPoetry.js';
 import { particle } from './hangul.js';
+import { hasMalformedConjugation } from './koreanPoeticDiction.js';
 import { hasBlockedWords } from './wordCorrection.js';
 
 const part = (text: string, source = ''): SentencePart => ({ text, source });
@@ -15,7 +16,8 @@ function sentence(parts: SentencePart[], origin: CloudSentence['origin']): Cloud
 
 export function schoolFallbackSentences(words: string[]): CloudSentence[]
 {
-  return schoolFallbackParts(words).map((parts) => sentence(parts, 'template'));
+  return schoolFallbackParts(words).map((parts) => sentence(parts, 'template'))
+    .filter((line) => !hasMalformedConjugation(sentenceText(line)));
 }
 
 /** 제주 전시의 기본 연결 문장. */
@@ -37,6 +39,7 @@ export function validateModelSentence(value: unknown, knownWords: string[], prof
   const ending = profile === 'school' ? /[가-힣][.?!]$/u : /다\.$/u;
   if (text.length < 12 || text.length > 70 || !/^[가-힣 ,.?!'‘’“”·…-]+$/u.test(text) ||
       !ending.test(text) || (text.match(/[.?!]/g)?.length ?? 0) !== 1 || hasBlockedWords(text)) return null;
+  if (profile === 'school' && hasMalformedConjugation(text)) return null;
   const words = candidate.words;
   if (words.length < 2 || words.length > 3 || new Set(words).size !== words.length ||
       words.some((word) => typeof word !== 'string' || !knownWords.includes(word))) return null;
@@ -115,27 +118,46 @@ export type SentenceOptions = {
   recent?: CloudSentence[];
 };
 
-async function generateSchoolSentence(words: string[], signal: AbortSignal, options: SentenceOptions, format: Record<string, unknown>): Promise<CloudSentence | null>
+function writerSchema(count: number)
+{
+  return { type: 'object', properties: { candidates: {
+    type: 'array', minItems: count, maxItems: count, items: { type: 'string', maxLength: 70 }
+  } }, required: ['candidates'], additionalProperties: false };
+}
+
+async function generateSchoolSentence(words: string[], signal: AbortSignal, options: SentenceOptions): Promise<CloudSentence | null>
 {
   const recent = options.recent ?? [];
   const avoid = options.avoidSentences ?? [];
   const prompt = `학교 전시 ${SCHOOL_THEME.name}의 화면에 나타날 새로운 한국어 시 한 줄을 두 가지로 써라.
 필수 단어 ${JSON.stringify(words)}. 각 줄에 두 단어 모두 원형 그대로 한 번씩. 각 줄은 한 문장이다.
 이번 시선: ${schoolWritingDirection(options.turn ?? 0)}
-두 단어가 실제로 보이거나 들리거나 만져지는 하나의 장면을 만든다. 시점, 문장 첫머리, 동사를 다르게 쓴다. 교훈이나 뜻풀이는 생략한다.
-최근 문장과 다른 장면을 쓴다: ${JSON.stringify(recent.slice(-3).map(sentenceText))}
+두 후보의 배경과 동작을 서로 다르게 정한다. 한 줄마다 두 단어가 만나는 구체적인 장면 하나를 쓴다.
+시선에 쓰인 지시를 설명하지 말고 눈앞에서 일어난 일만 그린다. 군더더기 수식어를 덜어낸다.
+한국어로 소리 내어 읽었을 때 자연스러운 동사와 어미를 쓴다. 동사의 활용, 조사, 주어와 서술어의 호응을 확인한다.
 남의 시구를 인용하지 않는다. JSON candidates에 새로 쓴 문장 문자열 두 개만 넣는다.`;
-  const candidates = parseSentenceCandidates(await requestModel(prompt, signal, 160, 0.85, format), words, 'school')
+  const eligible = (response: unknown) => parseSentenceCandidates(response, words, 'school')
     .filter((candidate) => !avoid.includes(sentenceText(candidate)) && !repeatsRecentForm(candidate, recent));
-  if (!candidates.length) return null;
+  let candidates = eligible(await requestModel(prompt, signal, 160, 0.85, writerSchema(2)));
+  if (!candidates.length)
+  {
+    const retry = `필수 단어 ${JSON.stringify(words)}를 각각 딱 한 번 써서, 새로운 한국어 시 한 문장을 20~32자로 완성한다.
+이번 시선: ${schoolWritingDirection(options.turn ?? 0)}
+앞 시도와 다른 장소와 동작을 고른다. 한 장면만 쓰고 마침표나 물음표는 맨 끝에 하나만 둔다.
+활용과 조사를 점검한 뒤 JSON candidates에 한 줄만 담는다.`;
+    candidates = eligible(await requestModel(retry, signal, 85, 0.75, writerSchema(1)));
+    if (!candidates.length) return null;
+  }
   const review = await requestModel(`한국어 시 편집자다. 필수 단어 ${JSON.stringify(words)}. 후보 ${JSON.stringify(candidates.map(sentenceText))}.
-두 단어가 구체적인 장면 속에서 연결되며, 한국어로 자연스럽게 읽히고 전시장 관람객에게 적절한 시 한 줄을 고른다. 생략과 비유를 허용한다.
+각 후보의 동사·형용사 활용과 조사, 주어와 서술어가 어울리는지 먼저 교정자의 눈으로 확인한다. 잘못된 활용이 있는 후보는 탈락시킨다.
+남은 후보에서 두 단어가 구체적인 장면으로 이어지고 소리 내어 읽을 때 자연스러운 시 한 줄을 고른다. 시적 생략과 비유는 허용한다.
+grammarOK는 선택한 후보의 활용·조사가 올바른 경우에만 true다.
 best에 후보 번호(첫째 0, 둘째 1), image에 장면을 가장 잘 보여 주는 구절을 원문 그대로 넣는다. 적합한 후보가 없으면 best=-1, image=""이다.`,
     signal, 95, 0, { type: 'object', properties: {
       best: { type: 'integer', enum: [-1, ...candidates.map((_, i) => i)] },
-      image: { type: 'string', maxLength: 70 }
-    }, required: ['best', 'image'], additionalProperties: false }) as { best?: unknown; image?: unknown } | null;
-  if (!review || !Number.isInteger(review.best) || typeof review.image !== 'string') return null;
+      grammarOK: { type: 'boolean' }, image: { type: 'string', maxLength: 70 }
+    }, required: ['best', 'grammarOK', 'image'], additionalProperties: false }) as { best?: unknown; grammarOK?: unknown; image?: unknown } | null;
+  if (!review || !Number.isInteger(review.best) || review.grammarOK !== true || typeof review.image !== 'string') return null;
   const selected = candidates[review.best as number];
   const evidence = review.image.trim();
   return selected && evidence.length >= 3 && sentenceText(selected).includes(evidence) ? selected : null;
@@ -150,12 +172,7 @@ export async function generateCloudSentence(words: string[], signal: AbortSignal
   // 작성과 검토가 각각 시간을 새로 받지 않고 하나의 데드라인을 공유한다.
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
   const avoidSentences = options.avoidSentences ?? [];
-  const writerSchema = {
-    type: 'object', properties: { candidates: {
-      type: 'array', minItems: 2, maxItems: 2, items: { type: 'string', maxLength: 70 }
-    } }, required: ['candidates'], additionalProperties: false
-  };
-  if (options.profile === 'school') return generateSchoolSentence(words, bounded, options, writerSchema);
+  if (options.profile === 'school') return generateSchoolSentence(words, bounded, options);
   const candidates = parseSentenceCandidates(await requestModel(`제주 ${EXHIBITION_THEME.event} 전시 문장을 쓴다.
 각 문장은 두 관객이 하나의 작품을 함께 만드는 짧은 장면이다. 한 사람이 첫 소재를 표현하고, 다른 사람이 둘째 소재를 다른 방법으로 보탠다. 사람의 행동을 구체적으로 쓴다.
 출력 예시. 입력 ["바람","온기"]
@@ -164,7 +181,7 @@ export async function generateCloudSentence(words: string[], signal: AbortSignal
 예시와 다른 행동과 작품을 쓴다. 사물을 사람처럼 행동하게 하지 않는다. 동정, 극복, 구호는 피한다.
 문장마다 주어가 다른 두 관객의 역할을 보여 준다. '한 사람은'과 '다른 사람은'처럼 구분해도 좋다. 한 항목에 짧은 과거형 문장 하나만 쓴다.
 반복 금지 ${JSON.stringify(avoidSentences.slice(-4))}
-JSON의 candidates에 문장 문자열 두 개만 넣는다.`, bounded, 160, 0.45, writerSchema), words).filter((candidate) => !avoidSentences.includes(candidate.parts.map((piece) => piece.text).join('')));
+JSON의 candidates에 문장 문자열 두 개만 넣는다.`, bounded, 160, 0.45, writerSchema(2)), words).filter((candidate) => !avoidSentences.includes(candidate.parts.map((piece) => piece.text).join('')));
   if (!candidates.length) return null;
   const reviewSchema = { type: 'object', properties: {
     best: { type: 'integer', enum: [-1, ...candidates.map((_, index) => index)] },

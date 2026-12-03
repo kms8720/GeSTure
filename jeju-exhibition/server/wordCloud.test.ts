@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { WordCloud, chooseSentenceWords } from './wordCloud.js';
 import { createFallbackSentence, validateModelSentence } from './sentenceComposition.js';
+import { repeatsRecentForm } from './schoolPoetry.js';
 import { sentenceText, sentenceWords } from '../shared/wordCloud.js';
 import { VOCABULARY } from './vocabulary.js';
 import { EXHIBITION_THEME } from '../shared/exhibitionTheme.js';
@@ -445,6 +446,61 @@ test('six consecutive school model failures rotate six lines for the same pair a
       assert.deepEqual(new WordCloud({ file, profile: 'school' }).snapshot(), cloud.snapshot());
     }
     assert.equal(seen.size, 6);
+  }
+  finally { cleanup(); }
+});
+
+test('school screens older display lines while preserving the original archive and the visitor words', () =>
+{
+  const { file, cleanup } = fixture();
+  try
+  {
+    const words = ['파도', '숨', '대답', '등불'];
+    const modelLine = (text: string, anchors: string[]) => {
+      // Use the earlier declarative validator to reproduce a legacy model record.
+      const line = validateModelSentence({ text, words: anchors }, words);
+      assert.ok(line);
+      return line;
+    };
+    const keep = modelLine('파도는 흐르는 빛을 안고 등불 너머로 사라진다.', ['파도', '등불']);
+    const wrongVerb = modelLine('파도가 숨을 끊고, 바다 위로 흔들리는 빛을 쏘는다.', ['파도', '숨']);
+    const repeated = modelLine('숨과 대답 사이에서 흐르는 빛이 물가에 멎었다.', ['숨', '대답']);
+    const before = JSON.stringify({ version: 2, sentenceTheme: 'school-poetry-v1', words, latestWord: '숨',
+      sentenceRevision: 8, sentences: [keep, wrongVerb, repeated] });
+    writeFileSync(file, before);
+    const cloud = new WordCloud({ file, profile: 'school' });
+    assert.deepEqual(cloud.snapshot().sentences, [keep]);
+    assert.equal(cloud.snapshot().sentenceRevision, 8);
+    assert.deepEqual(cloud.snapshot().words, words);
+    assert.equal(cloud.snapshot().latestWord, '숨');
+    assert.equal(readFileSync(file, 'utf8'), before);
+    cloud.addWord('바람');
+    assert.equal(readFileSync(file + '.before-school-diction', 'utf8'), before);
+    assert.deepEqual(new WordCloud({ file, profile: 'school' }).snapshot(), cloud.snapshot());
+  }
+  finally { cleanup(); }
+});
+
+test('successive school fallback lines respect the same twelve-line window after restarting', async () =>
+{
+  const { file, cleanup } = fixture();
+  const options = { file, profile: 'school' as const, random: () => 0, generate: async () => null };
+  try
+  {
+    let cloud = new WordCloud(options);
+    cloud.addWord('파도'); cloud.addWord('숨');
+    for (let i = 0; i < 28; i++)
+    {
+      if (i === 14) cloud = new WordCloud(options);
+      const prior = cloud.snapshot();
+      await cloud.regenerate(true);
+      const next = cloud.snapshot();
+      assert.equal(next.sentenceRevision, prior.sentenceRevision + 1);
+      const line = next.sentences[next.sentences.length - 1];
+      assert.deepEqual(sentenceWords(line), ['파도', '숨']);
+      assert.equal(line.origin, 'template');
+      assert.equal(repeatsRecentForm(line, prior.sentences.slice(-12)), false);
+    }
   }
   finally { cleanup(); }
 });
